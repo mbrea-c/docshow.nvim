@@ -133,6 +133,9 @@ def main():
             print("Captured bytes", len(data), "transfers", data.count(b"a=T,U=1"), "cells", data.count(chr(0x10eeee).encode()))
             print(expr('vim.inspect(vim.tbl_keys(require("docshow").current().visible))'))
             raise
+        expr('vim.cmd("normal! Gzt") or 1')
+        eventually(lambda: int(expr('vim.fn.getwininfo(require("docshow").current().body_win)[1].topline')) > 1,
+                   "scroll lock did not follow the source viewport")
         first_width = width()
         assert int(expr('#require("docshow").current().result.pages')) > 1
         subprocess.run(["kitten", "@", "--to", "unix:" + str(Path(tmp) / "kitty-control"),
