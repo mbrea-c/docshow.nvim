@@ -19,6 +19,19 @@ local function ready(s)
   end)
   assert(not s.error, s.error)
 end
+local docshow = require("docshow")
+local defaults = {
+  paper = "Dynamic",
+  style = {
+    body_font = "Libertinus Serif",
+    heading_font = "DejaVu Sans Mono",
+    code_font = "DejaVu Sans Mono",
+    font_size = 13.5,
+  },
+}
+docshow.setup(defaults)
+defaults.style.font_size = 7
+assert(not pcall(docshow.setup, { style = { font_size = -1 } }))
 vim.cmd("Docshow markdown scratch")
 local source = vim.api.nvim_get_current_win()
 local s = assert(require("docshow").current())
@@ -30,6 +43,15 @@ end
 vim.list_extend(lines, { "```", "", "# Last", "", "Unsaved text." })
 vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
 ready(s)
+assert(s.style.font_size == 13.5, "preview did not copy setup defaults")
+for _, rule in ipairs({
+  'font: "Libertinus Serif"',
+  "size: 13.5pt",
+  '#show heading: set text(font: "DejaVu Sans Mono")',
+  '#show raw: set text(font: "DejaVu Sans Mono")',
+}) do
+  assert(s.layout.settings:find(rule, 1, true), "missing rendered style: " .. rule)
+end
 assert(#s.result.pages > 1, "expected a paginated document")
 assert(#s.result.anchors >= 5, vim.inspect(s.result.anchors))
 assert(s.result.anchors[1].line == 1 and s.result.anchors[1].page == 1, "unexpected leading page")
@@ -70,7 +92,7 @@ for i = first_count + 1, #writes do
 end
 for _, paper in ipairs({ "A4", "A5", "Letter" }) do
   local previous = s.result
-  s.paper, s.colors = paper, "Print"
+  s.paper, s.style.colors = paper, "Print"
   s.request()
   wait(function()
     return s.result ~= previous or s.error
@@ -89,6 +111,35 @@ for _, paper in ipairs({ "A4", "A5", "Letter" }) do
     vim.api.nvim_win_set_width(s.pane, pane_width)
   end
 end
+docshow.setup({
+  paper = "Letter",
+  lock_scrolling = false,
+  style = { colors = "Print", body_font = "New Computer Modern" },
+})
+assert(s.lock and s.style.body_font == "Libertinus Serif", "setup changed an open preview")
+-- Each font rule must reach the actual Pandoc/Typst output.
+local previous = s.result
+vim.api.nvim_buf_set_lines(
+  s.buf,
+  0,
+  -1,
+  false,
+  { "# Heading", "", "Body with `inline code`.", "", "```", "code block", "```" }
+)
+wait(function()
+  return s.result ~= previous
+end)
+for _, key in ipairs({ "body_font", "heading_font", "code_font" }) do
+  local png = s.visible[1].spec.b64
+  previous = s.result
+  s.style[key] = "New Computer Modern"
+  s.request()
+  wait(function()
+    return s.result ~= previous or s.error
+  end)
+  assert(not s.error, s.error)
+  assert(s.visible[1].spec.b64 ~= png, key .. " did not change the rendered page")
+end
 local path = s.result.dir
 vim.cmd("Docshow markdown toggle")
 assert(not require("docshow").current())
@@ -104,5 +155,12 @@ wait(function()
   return unsupported.status == "Waiting for image support"
 end)
 assert(unsupported.unsupported and not unsupported.running and not unsupported.result)
+assert(unsupported.paper == "Letter" and not unsupported.lock)
+assert(vim.deep_equal(unsupported.style, { colors = "Print", body_font = "New Computer Modern" }))
+unsupported.open_settings()
+local popup = unsupported.popup.winid
+unsupported.open_settings()
+assert(unsupported.popup.winid == popup and docshow.current() == unsupported)
 vim.cmd("Docshow markdown toggle")
+assert(not vim.api.nvim_win_is_valid(popup), "closing the preview leaked its settings popup")
 print("Docshow preview passed")

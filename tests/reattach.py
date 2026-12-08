@@ -90,7 +90,7 @@ def main():
         def expr(lua):
             assert server.poll() is None, "headless server exited"
             result = subprocess.run(["nvim", "--server", sock, "--remote-expr", "luaeval(" + repr(lua) + ")"],
-                                    env=env, text=True, capture_output=True)
+                                    env=env, text=True, capture_output=True, timeout=10)
             output = (result.stdout + result.stderr).strip()
             assert result.returncode == 0, f"{lua}: {output}"
             return output
@@ -192,7 +192,7 @@ def main():
             assert int(expr('#' + session + '.result.pages')) == pagination, "A4 pagination changed"
         print("A4 widths in pixels", raster_widths, "pages", pagination)
 
-        # Walk the paper menu, color menu and lock checkbox on the top row.
+        # Walk the paper menu, Settings button and lock checkbox on the top row.
         expr(session + '.app.focus() or 1')
         expr(f'vim.api.nvim_win_set_cursor({pane}, {{1, 0}}) or 1')
         def cursor_col():
@@ -210,6 +210,54 @@ def main():
                 expr('vim.api.nvim_input("l")')
                 eventually(lambda: cursor_col() > previous, "widget mode missed a toolbar control")
             eventually(lambda: int(expr(edges)) > 0, "outline covered the top-row control")
+            if index == 1:
+                def press(keys):
+                    expr(f'vim.api.nvim_input("{keys}")')
+                def focused():
+                    return int(expr("vim.api.nvim_get_current_win()"))
+                press("<CR>")
+                eventually(lambda: focused() != pane, "Settings did not open")
+                popup = int(expr(session + '.popup.winid'))
+                assert focused() == popup
+                # The first widget is the body font. Select an installed family
+                # by typing in the real Fibrous dropdown and accepting the match.
+                press("<CR>")
+                eventually(lambda: focused() != popup, "body font field did not gain focus")
+                press("ccDejaVu Sans Mono")
+                eventually(lambda: expr('vim.api.nvim_get_current_line()') == "DejaVu Sans Mono",
+                           "font family search did not reach the dropdown")
+                def has_option(value):
+                    return expr('(function() for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do '
+                                'local b = vim.api.nvim_win_get_buf(w); local first = vim.api.nvim_buf_get_lines(b,0,1,false)[1]; '
+                                f'if first and first:match("^%s+{value}%s*$") then return 1 end end return 0 end)()') == "1"
+                eventually(lambda: has_option("DejaVu Sans Mono"), "installed font did not appear in the filtered list")
+                press("<C-y><Esc>")
+                if focused() != popup:
+                    press("<Esc>")
+                eventually(lambda: focused() == popup, "font dropdown did not return focus")
+                expr('vim.fn.search("Apply", "w")')
+                press("<CR>")
+                eventually(lambda: focused() == pane, "Apply did not restore toolbar focus")
+                eventually(lambda: expr(session + '.style.body_font or ""') == "DejaVu Sans Mono",
+                           "font selection did not apply to the preview")
+                eventually(lambda: expr(session + '.layout.settings:find("DejaVu Sans Mono", 1, true) and 1 or 0') == "1"
+                           and expr(session + '.running and 1 or 0') == "0", "font change did not render")
+                revision = int(expr(session + '.revision'))
+                press("<CR>")
+                eventually(lambda: focused() != pane, "Settings did not reopen")
+                popup = focused()
+                press("3j<CR>")
+                eventually(lambda: focused() != popup, "size field did not gain focus")
+                press("cc16")
+                eventually(lambda: has_option("16"), "size did not appear in the filtered list")
+                press("<C-y><Esc>")
+                if focused() != popup:
+                    press("<Esc>")
+                eventually(lambda: focused() == popup, "size dropdown did not return focus")
+                press("q")
+                eventually(lambda: focused() == pane, "cancel did not restore toolbar focus")
+                assert int(expr(session + '.revision')) == revision, "cancel requested a render"
+                assert expr(session + '.style.font_size == nil and 1 or 0') == "1", "cancel applied the draft size"
 
         expr(f'vim.api.nvim_set_current_win({body_win}) or 1')
         for key, sign in (("<C-d>", 1), ("<C-u>", -1)):

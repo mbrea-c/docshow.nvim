@@ -11,35 +11,73 @@ local filter = vim.fs.joinpath(
 
 local sheets = { A4 = { "a4", 210 / 25.4 }, A5 = { "a5", 148 / 25.4 }, Letter = { "us-letter", 8.5 } }
 
-function M.options(width, cell, paper, colors)
+local families
+function M.fonts(done)
+  if families then
+    done(families)
+    return
+  end
+  local ok = pcall(
+    vim.system,
+    { typst, "fonts" },
+    { text = true },
+    vim.schedule_wrap(function(out)
+      if out.code == 0 then
+        families = vim.split(out.stdout, "\n", { plain = true, trimempty = true })
+      end
+      done(families)
+    end)
+  )
+  if not ok then
+    done(nil)
+  end
+end
+
+local function font_arg(family)
+  return 'font: "' .. family:gsub("\\", "\\\\"):gsub('"', '\\"') .. '"'
+end
+
+function M.options(width, cell, paper, style)
   local normal = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
   local light = vim.o.background == "light"
-  local print_mode = colors == "Print"
+  local print_mode = style.colors == "Print"
   local fg = print_mode and 0 or normal.fg or (light and 0x202020 or 0xdedede)
   local bg = print_mode and 0xffffff or normal.bg or (light and 0xffffff or 0x202020)
   -- Dynamic layout uses 96 logical pixels per inch. Raster density is independent:
   -- sample twice per terminal pixel in each direction, including on HiDPI screens.
   local raster_width = 2 * width * cell.w
   local sheet = sheets[paper]
-  local ppi, page, text_size
+  local ppi, page
+  local size = style.font_size
   if sheet then
     page = ('"%s", margin: 8%%'):format(sheet[1])
     ppi = raster_width / sheet[2]
-    text_size = ""
   else
     local pixels = width * cell.w
     local rows = math.max(1, math.min(296, math.floor(math.max(240, pixels * 1.4) / cell.h + 0.5)))
     page = ("width: %.4fpt, height: %.4fpt, margin: 4%%"):format(pixels * 72 / 96, rows * cell.h * 72 / 96)
     ppi = 192
-    text_size = (", size: %.2fpt"):format(cell.h * 0.60)
+    size = size or cell.h * 0.60
+  end
+  local text = { ('fill: rgb("#%06x")'):format(fg) }
+  if size then
+    text[#text + 1] = ("size: %spt"):format(size)
+  end
+  if style.body_font then
+    text[#text + 1] = font_arg(style.body_font)
+  end
+  local rules = {
+    ('#set page(%s, fill: rgb("#%06x"))'):format(page, bg),
+    "#set text(" .. table.concat(text, ", ") .. ")",
+  }
+  if style.heading_font then
+    rules[#rules + 1] = "#show heading: set text(" .. font_arg(style.heading_font) .. ")"
+  end
+  if style.code_font then
+    rules[#rules + 1] = "#show raw: set text(" .. font_arg(style.code_font) .. ")"
   end
   return {
-    settings = ('#set page(%s, fill: rgb("#%06x"))\n#set text(fill: rgb("#%06x")%s)'):format(
-      page,
-      bg,
-      fg,
-      text_size
-    ),
+    settings = table.concat(rules, "\n"),
     cols = width,
     cell = cell,
     ppi = ppi,

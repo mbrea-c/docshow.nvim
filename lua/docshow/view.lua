@@ -6,20 +6,6 @@ end
 
 function M.component(_, props)
   local s = props.session
-  local function menu(value, options, width, key)
-    return {
-      comp = ui.dropdown,
-      props = {
-        value = value,
-        options = options,
-        width = width,
-        on_select = function(v)
-          s[key] = v
-          s.request()
-        end,
-      },
-    }
-  end
   local lock = {
     comp = ui.checkbox,
     props = {
@@ -32,9 +18,20 @@ function M.component(_, props)
       end,
     },
   }
-  local paper = menu(s.paper, { "Dynamic", "A4", "A5", "Letter" }, 11, "paper")
-  local colors = menu(s.colors, { "Editor", "Print" }, 10, "colors")
-  local controls = { comp = ui.row, props = { gap = 1 }, children = { paper, colors, lock } }
+  local paper = {
+    comp = ui.dropdown,
+    props = {
+      value = s.paper,
+      options = require("docshow.config").papers,
+      width = 11,
+      on_select = function(value)
+        s.paper = value
+        s.request()
+      end,
+    },
+  }
+  local settings = { comp = ui.button, props = { label = "Settings", on_press = s.open_settings } }
+  local controls = { comp = ui.row, props = { gap = 1 }, children = { paper, settings, lock } }
   local status = s.status
   if s.error then
     status = s.error:match("[^\r\n]+") or "Render failed"
@@ -46,7 +43,7 @@ function M.component(_, props)
   table.insert(status_row.children, label(status, s.error and "DiagnosticError" or "Comment"))
   local children = { controls, status_row }
   if s.narrow then
-    controls.children = { paper, colors }
+    controls.children = { paper, settings }
     table.insert(children, 2, lock)
   end
   if s.unsupported then

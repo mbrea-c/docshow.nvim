@@ -1,0 +1,147 @@
+local api = vim.api
+local ui = require("fibrous.inline.components")
+local mount = require("fibrous.inline.mount")
+local config = require("docshow.config")
+local render = require("docshow.render")
+local M = {}
+
+local automatic = "Automatic"
+local fonts =
+  { { "Body font", "body_font" }, { "Heading font", "heading_font" }, { "Code font", "code_font" } }
+
+function M.open(session, on_unmount)
+  local draft = vim.deepcopy(session.style)
+  local size = draft.font_size and tostring(draft.font_size) or automatic
+  local width = math.max(1, math.min(50, vim.o.columns - 4))
+  local stacked = width < 30
+  local field_width = math.max(1, width - (stacked and 2 or 16))
+  local choices = { automatic }
+  local allow_unlisted = true
+  local message, handle
+  local font_status = "Loading fonts…"
+
+  local function close()
+    handle.unmount()
+    if not session.closed then
+      session.app.focus()
+    end
+  end
+
+  local function apply()
+    local number = tonumber(size)
+    if size ~= automatic and not config.valid_size(number) then
+      message = "Enter a positive size in points."
+      handle.set_props({})
+      return
+    end
+    draft.font_size = number
+    if not vim.deep_equal(draft, session.style) then
+      session.style = vim.deepcopy(draft)
+      session.request()
+    end
+    close()
+  end
+
+  local function field(label, value, options, free_text, select)
+    return {
+      comp = stacked and ui.col or ui.row,
+      props = { gap = stacked and 0 or 1 },
+      children = {
+        { comp = ui.label, props = { text = label, width = 13 } },
+        {
+          comp = ui.dropdown,
+          props = {
+            value = value,
+            options = options,
+            width = field_width,
+            free_text = free_text,
+            max_height = 5,
+            on_select = select,
+          },
+        },
+      },
+    }
+  end
+
+  local function form()
+    local rows = {}
+    for _, spec in ipairs(fonts) do
+      local key = spec[2]
+      rows[#rows + 1] = field(spec[1], draft[key] or automatic, choices, allow_unlisted, function(value)
+        if value == automatic or value == "" then
+          draft[key] = nil
+        else
+          draft[key] = value
+        end
+      end)
+    end
+    local sizes = { automatic, "9", "10", "11", "12", "14", "16", "18", "20", "24" }
+    if not vim.tbl_contains(sizes, size) then
+      sizes[#sizes + 1] = size
+    end
+    rows[#rows + 1] = field("Size (pt)", size, sizes, true, function(value)
+      size = value
+    end)
+    rows[#rows + 1] = field("Colors", draft.colors, config.colors, false, function(value)
+      draft.colors = value
+    end)
+    rows[#rows + 1] = {
+      comp = ui.label,
+      props = {
+        text = message or font_status or "",
+        style = { text_hl = message and "DiagnosticWarn" or "Comment" },
+      },
+    }
+    rows[#rows + 1] = {
+      comp = ui.row,
+      props = { gap = 2 },
+      children = {
+        { comp = ui.button, props = { label = "Apply", on_press = apply } },
+        { comp = ui.button, props = { label = "Cancel", on_press = close } },
+      },
+    }
+    return { comp = ui.col, props = { style = { padding = 1 } }, children = rows }
+  end
+
+  handle = mount.floating(form, {}, {
+    width = width,
+    height = math.max(1, math.min(stacked and 14 or 9, vim.o.lines - vim.o.cmdheight - 2)),
+    mode = "scroll",
+    border = "rounded",
+    zindex = 80,
+    on_unmount = on_unmount,
+  })
+  api.nvim_win_set_config(handle.winid, { title = " Preview settings ", title_pos = "center" })
+  for _, key in ipairs({ "q", "<Esc>" }) do
+    vim.keymap.set("n", key, close, { buffer = handle.bufnr, nowait = true })
+  end
+  -- Start widget navigation at the first field, even when the action buttons
+  -- are closer to the upper-left cell than the value column is.
+  api.nvim_win_set_cursor(handle.winid, { stacked and 3 or 2, stacked and 1 or 15 })
+  handle.focus()
+  render.fonts(function(installed)
+    if not api.nvim_win_is_valid(handle.winid) then
+      return
+    end
+    local unique = { [automatic] = true }
+    for _, name in ipairs(installed or {}) do
+      unique[name] = true
+    end
+    for _, spec in ipairs(fonts) do
+      local name = draft[spec[2]]
+      if name then
+        unique[name] = true
+      end
+    end
+    unique[automatic] = nil
+    choices = vim.tbl_keys(unique)
+    table.sort(choices)
+    table.insert(choices, 1, automatic)
+    allow_unlisted = not installed or #installed == 0
+    font_status = allow_unlisted and "Font list unavailable. Type a family name." or nil
+    handle.set_props({})
+  end)
+  return handle
+end
+
+return M

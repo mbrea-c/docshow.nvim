@@ -4,7 +4,9 @@ local mount = require("fibrous.inline.mount")
 local render = require("docshow.render")
 local pages = require("docshow.pages")
 local view = require("docshow.view")
-local M = {}
+local config = require("docshow.config")
+local settings = require("docshow.settings")
+local M = { setup = config.setup }
 local sessions = {}
 local page_buffers = {}
 
@@ -46,7 +48,7 @@ function M.current()
     if session then
       return session
     end
-    win = api.nvim_win_get_config(win).win
+    win = vim.w[win].fibrous_anchor or api.nvim_win_get_config(win).win
   end
 end
 
@@ -63,15 +65,16 @@ local function open()
   vim.bo[backing].buflisted = false
   local body = api.nvim_create_buf(false, true)
   vim.bo[body].modifiable = false
+  local defaults = config.defaults()
   local s = {
     source = source,
     buf = srcbuf,
     pane = pane,
     body = body,
     cwd = cwd,
-    lock = true,
-    paper = "Dynamic",
-    colors = "Editor",
+    lock = defaults.lock_scrolling,
+    paper = defaults.paper,
+    style = defaults.style,
     status = "Waiting to render",
     visible = {},
     revision = 0,
@@ -142,7 +145,7 @@ local function open()
   end
 
   local function layout()
-    return render.options(math.min(296, api.nvim_win_get_width(pane)), image.cell_px(), s.paper, s.colors)
+    return render.options(math.min(296, api.nvim_win_get_width(pane)), image.cell_px(), s.paper, s.style)
   end
   local function start()
     if s.closed or s.running or not api.nvim_win_is_valid(pane) or not api.nvim_buf_is_valid(srcbuf) then
@@ -220,6 +223,9 @@ local function open()
       return
     end
     s.closed = true
+    if s.popup then
+      s.popup.unmount()
+    end
     sessions[source], sessions[pane], page_buffers[body] = nil, nil, nil
     s.timer:stop()
     s.timer:close()
@@ -247,6 +253,17 @@ local function open()
     if api.nvim_buf_is_valid(body) then
       api.nvim_buf_delete(body, { force = true })
     end
+  end
+  function s.open_settings()
+    if s.popup then
+      s.popup.focus()
+      return
+    end
+    s.popup = settings.open(s, function()
+      sessions[s.popup.winid] = nil
+      s.popup = nil
+    end)
+    sessions[s.popup.winid] = s
   end
   s.diagnostics = function()
     view.diagnostics(s)

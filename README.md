@@ -41,6 +41,28 @@ The source keeps focus. Switch windows normally to use the toolbar. **Lock scrol
 
 Rendering starts after 200 ms without an edit. Each preview runs one render at a time and publishes the latest requested revision. Only visible pages and one page ahead are loaded into the terminal. The toolbar shows page count and render time. On failure, the previous successful preview stays visible. **Details** opens the full diagnostic, and `q` closes it. Closing the preview releases its images and temporary pages.
 
+## Preview settings
+
+Open **Settings** in the preview toolbar to choose fonts for body text, headings, and code, change the text size in points, or switch between Editor and Print colors. Type in a font field to filter the families available to Typst on the Neovim host. Use `<C-n>` and `<C-p>` to browse matches and `<CR>` to select one. **Apply** rerenders this preview. **Cancel** or `q` from the popup discards the draft.
+
+Set defaults for new previews in your Neovim config.
+
+```lua
+require("docshow").setup({
+  paper = "Dynamic",
+  lock_scrolling = true,
+  style = {
+    colors = "Editor",
+    body_font = "Libertinus Serif",
+    heading_font = "New Computer Modern",
+    code_font = "DejaVu Sans Mono",
+    font_size = 12,
+  },
+})
+```
+
+Every option is optional. With no overrides, previews open in Dynamic mode with Editor colors and scroll lock enabled. Automatic fonts use Typst's defaults, and headings inherit the body family. Automatic size follows the terminal in Dynamic mode and uses Typst's default size on fixed paper.
+
 ## Remote Neovim
 
 Start Neovim 0.12 or newer on the server, forward its listening socket over SSH, and attach a terminal UI. Plain `nvim --server SOCKET --remote-ui` receives the images. For automatic pixel sizing on attach and font changes, run Fibrous's `bin/fibrous-remote-ui SOCKET` on the client with Python 3 available. You can also set `FIBROUS_CELL_PX=10x20` in the server environment or call `require("fibrous.image").set_cell_px({ w = 10, h = 20 })` on the server. Attached UIs share one geometry.
