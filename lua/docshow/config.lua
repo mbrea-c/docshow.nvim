@@ -3,7 +3,11 @@ local M = {
   colors = { "Editor", "Print" },
 }
 
-local builtin = { paper = "Dynamic", lock_scrolling = true, style = { colors = "Editor" } }
+local builtin = {
+  paper = "Dynamic",
+  lock_scrolling = true,
+  style = { colors = "Editor", heading_numbering = false, page_numbering = false },
+}
 local defaults = builtin
 
 function M.valid_size(size)
@@ -20,6 +24,8 @@ function M.setup(opts)
   vim.validate("lock_scrolling", config.lock_scrolling, "boolean")
   vim.validate("style", config.style, "table")
   local style = config.style
+  vim.validate("style.heading_numbering", style.heading_numbering, "boolean")
+  vim.validate("style.page_numbering", style.page_numbering, "boolean")
   assert(vim.tbl_contains(M.colors, style.colors), "docshow: style.colors must be Editor or Print")
   assert(
     style.font_size == nil or M.valid_size(style.font_size),

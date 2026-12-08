@@ -32,6 +32,8 @@ local defaults = {
 docshow.setup(defaults)
 defaults.style.font_size = 7
 assert(not pcall(docshow.setup, { style = { font_size = -1 } }))
+assert(not pcall(docshow.setup, { style = { heading_numbering = "yes" } }))
+assert(not pcall(docshow.setup, { style = { page_numbering = 1 } }))
 vim.cmd("Docshow markdown scratch")
 local source = vim.api.nvim_get_current_win()
 local s = assert(require("docshow").current())
@@ -114,9 +116,15 @@ end
 docshow.setup({
   paper = "Letter",
   lock_scrolling = false,
-  style = { colors = "Print", body_font = "New Computer Modern" },
+  style = {
+    colors = "Print",
+    body_font = "New Computer Modern",
+    heading_numbering = true,
+    page_numbering = true,
+  },
 })
 assert(s.lock and s.style.body_font == "Libertinus Serif", "setup changed an open preview")
+assert(s.style.heading_numbering == false and s.style.page_numbering == false)
 -- Each font rule must reach the actual Pandoc/Typst output.
 local previous = s.result
 vim.api.nvim_buf_set_lines(
@@ -140,6 +148,33 @@ for _, key in ipairs({ "body_font", "heading_font", "code_font" }) do
   assert(not s.error, s.error)
   assert(s.visible[1].spec.b64 ~= png, key .. " did not change the rendered page")
 end
+-- Both numbering options change the rendered document independently.
+local markdown = { "# First", "## Nested", "### Leaf", "# Aside {.unnumbered}", "# Last" }
+previous = s.result
+vim.api.nvim_buf_set_lines(s.buf, 0, -1, false, markdown)
+wait(function()
+  return s.result ~= previous
+end)
+local plain = s.visible[1].spec.b64
+local function numbered(headings, pages)
+  previous = s.result
+  s.style.heading_numbering, s.style.page_numbering = headings, pages
+  s.request()
+  wait(function()
+    return s.result ~= previous or s.error
+  end)
+  assert(not s.error, s.error)
+  assert(vim.deep_equal(vim.api.nvim_buf_get_lines(s.buf, 0, -1, false), markdown))
+  assert(#s.result.anchors == #markdown, "lost heading scroll anchors")
+  return s.visible[1].spec.b64
+end
+local sections = numbered(true, false)
+assert(sections ~= plain, "heading numbering did not reach the rendered page")
+local footer = numbered(false, true)
+assert(footer ~= plain and footer ~= sections, "page numbering did not render independently")
+local both = numbered(true, true)
+assert(both ~= sections and both ~= footer)
+assert(numbered(false, false) == plain, "disabling numbering did not restore the original page")
 local path = s.result.dir
 vim.cmd("Docshow markdown toggle")
 assert(not require("docshow").current())
@@ -156,7 +191,12 @@ wait(function()
 end)
 assert(unsupported.unsupported and not unsupported.running and not unsupported.result)
 assert(unsupported.paper == "Letter" and not unsupported.lock)
-assert(vim.deep_equal(unsupported.style, { colors = "Print", body_font = "New Computer Modern" }))
+assert(vim.deep_equal(unsupported.style, {
+  colors = "Print",
+  body_font = "New Computer Modern",
+  heading_numbering = true,
+  page_numbering = true,
+}))
 unsupported.open_settings()
 local popup = unsupported.popup.winid
 unsupported.open_settings()

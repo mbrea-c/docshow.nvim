@@ -50,14 +50,20 @@ function M.options(width, cell, paper, style)
   local ppi, page
   local size = style.font_size
   if sheet then
-    page = ('"%s", margin: 8%%'):format(sheet[1])
+    page = ('"%s"'):format(sheet[1])
     ppi = raster_width / sheet[2]
   else
     local pixels = width * cell.w
     local rows = math.max(1, math.min(296, math.floor(math.max(240, pixels * 1.4) / cell.h + 0.5)))
-    page = ("width: %.4fpt, height: %.4fpt, margin: 4%%"):format(pixels * 72 / 96, rows * cell.h * 72 / 96)
+    page = ("width: %.4fpt, height: %.4fpt"):format(pixels * 72 / 96, rows * cell.h * 72 / 96)
     ppi = 192
     size = size or cell.h * 0.60
+  end
+  local margin = sheet and "8%" or "4%"
+  if style.page_numbering then
+    -- A narrow dynamic page can have a margin shorter than the footer itself.
+    margin = ("(rest: %s, bottom: %s + %spt)"):format(margin, margin, 2 * (size or 11))
+    page = page .. ', numbering: "1"'
   end
   local text = { ('fill: rgb("#%06x")'):format(fg) }
   if size then
@@ -67,9 +73,12 @@ function M.options(width, cell, paper, style)
     text[#text + 1] = font_arg(style.body_font)
   end
   local rules = {
-    ('#set page(%s, fill: rgb("#%06x"))'):format(page, bg),
+    ('#set page(%s, margin: %s, fill: rgb("#%06x"))'):format(page, margin, bg),
     "#set text(" .. table.concat(text, ", ") .. ")",
   }
+  if style.heading_numbering then
+    rules[#rules + 1] = '#set heading(numbering: "1.1")'
+  end
   if style.heading_font then
     rules[#rules + 1] = "#show heading: set text(" .. font_arg(style.heading_font) .. ")"
   end

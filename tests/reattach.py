@@ -235,6 +235,10 @@ def main():
                 if focused() != popup:
                     press("<Esc>")
                 eventually(lambda: focused() == popup, "font dropdown did not return focus")
+                def toggle_setting(label):
+                    assert int(expr(f'vim.fn.search("{label}", "w")')) > 0, label + " missing from Settings"
+                    press("<CR>")
+                toggle_setting("Number headings")
                 expr('vim.fn.search("Apply", "w")')
                 press("<CR>")
                 eventually(lambda: focused() == pane, "Apply did not restore toolbar focus")
@@ -242,6 +246,7 @@ def main():
                            "font selection did not apply to the preview")
                 eventually(lambda: expr(session + '.layout.settings:find("DejaVu Sans Mono", 1, true) and 1 or 0') == "1"
                            and expr(session + '.running and 1 or 0') == "0", "font change did not render")
+                assert expr(session + '.style.heading_numbering and 1 or 0') == "1", "numbering did not apply"
                 revision = int(expr(session + '.revision'))
                 press("<CR>")
                 eventually(lambda: focused() != pane, "Settings did not reopen")
@@ -254,8 +259,12 @@ def main():
                 if focused() != popup:
                     press("<Esc>")
                 eventually(lambda: focused() == popup, "size dropdown did not return focus")
+                toggle_setting("Number headings")
+                toggle_setting("Show page numbers")
                 press("q")
                 eventually(lambda: focused() == pane, "cancel did not restore toolbar focus")
+                assert expr(session + '.style.heading_numbering and 1 or 0') == "1", "cancel changed heading numbering"
+                assert expr(session + '.style.page_numbering and 1 or 0') == "0", "cancel changed page numbering"
                 assert int(expr(session + '.revision')) == revision, "cancel requested a render"
                 assert expr(session + '.style.font_size == nil and 1 or 0') == "1", "cancel applied the draft size"
 

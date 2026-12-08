@@ -63,6 +63,20 @@ function M.open(session, on_unmount)
     }
   end
 
+  local function checkbox(label, key)
+    return {
+      comp = ui.checkbox,
+      props = {
+        label = label,
+        checked = draft[key],
+        on_toggle = function(checked)
+          draft[key] = checked
+          handle.set_props({})
+        end,
+      },
+    }
+  end
+
   local function form()
     local rows = {}
     for _, spec in ipairs(fonts) do
@@ -85,6 +99,8 @@ function M.open(session, on_unmount)
     rows[#rows + 1] = field("Colors", draft.colors, config.colors, false, function(value)
       draft.colors = value
     end)
+    rows[#rows + 1] = checkbox("Number headings", "heading_numbering")
+    rows[#rows + 1] = checkbox("Show page numbers", "page_numbering")
     rows[#rows + 1] = {
       comp = ui.label,
       props = {
@@ -105,7 +121,7 @@ function M.open(session, on_unmount)
 
   handle = mount.floating(form, {}, {
     width = width,
-    height = math.max(1, math.min(stacked and 14 or 9, vim.o.lines - vim.o.cmdheight - 2)),
+    height = math.max(1, math.min(stacked and 16 or 11, vim.o.lines - vim.o.cmdheight - 2)),
     mode = "scroll",
     border = "rounded",
     zindex = 80,
