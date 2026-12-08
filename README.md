@@ -35,9 +35,9 @@ Put Pandoc with Lua filter and Typst writer support, and the Typst CLI, on Neovi
 | `:Docshow markdown toggle` | Open or close the right-hand preview for the current source window. |
 | `:Docshow markdown scratch` | Open a new tab with a Markdown draft and its preview. |
 
-The source keeps focus. Switch windows normally to use the toolbar. **Lock scrolling** follows the top of the source viewport. Scrolling the preview independently leaves the editing cursor in place. Block starts use Markdown source positions and Typst layout coordinates. Inside a block, the preview estimates the position by line.
+The source keeps focus. Switch windows normally to use the toolbar. **Lock scrolling** links the two viewports in both directions. Wheel over either pane to scroll both while keyboard focus stays where it was. In the page area, `<C-d>` and `<C-u>` scroll half a window. Turn the lock off to scroll independently. Docshow matches Markdown block starts to their positions on the rendered page and estimates positions within a block.
 
-**Dynamic** pages follow the preview width and terminal text size. **A4**, **A5**, and **Letter** retain the paper layout and fit the pane. **Editor** uses the colorscheme's normal foreground and background. **Print** uses black on white.
+**Dynamic** pages reflow to the preview width and terminal text size. **A4**, **A5**, and **Letter** keep their paper layout and rerender at the new display resolution when the split changes width. While the renderer catches up, the pane clips the previous page at its original scale. Docshow renders two pixels per display pixel along each axis. A single Fibrous image can span up to 296 terminal cells per axis. **Editor** uses the colorscheme's normal foreground and background. **Print** uses black on white.
 
 Rendering starts after 200 ms without an edit. Each preview runs one render at a time and publishes the latest requested revision. Only visible pages and one page ahead are loaded into the terminal. The toolbar shows page count and render time. On failure, the previous successful preview stays visible. **Details** opens the full diagnostic, and `q` closes it. Closing the preview releases its images and temporary pages.
 

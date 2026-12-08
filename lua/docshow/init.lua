@@ -6,6 +6,7 @@ local pages = require("docshow.pages")
 local view = require("docshow.view")
 local M = {}
 local sessions = {}
+local page_buffers = {}
 
 -- Buffer callbacks stay installed until Neovim unloads the source. Keep one
 -- subscription per buffer and drop its reference to a preview as soon as it closes.
@@ -41,8 +42,9 @@ end
 function M.current()
   local win = api.nvim_get_current_win()
   while win and win ~= 0 do
-    if sessions[win] then
-      return sessions[win]
+    local session = sessions[win] or page_buffers[api.nvim_win_get_buf(win)]
+    if session then
+      return session
     end
     win = api.nvim_win_get_config(win).win
   end
@@ -76,7 +78,7 @@ local function open()
     timer = assert(vim.uv.new_timer()),
   }
   local group = api.nvim_create_augroup("DocshowPreview" .. source, { clear = true })
-  sessions[source], sessions[pane] = s, s
+  sessions[source], sessions[pane], page_buffers[body] = s, s, s
 
   function s.redraw()
     if s.closed or not api.nvim_win_is_valid(pane) then
@@ -90,24 +92,53 @@ local function open()
     end
   end
 
-  function s.sync()
+  -- WinScrolled reports input and programmatic scrolls asynchronously. Remember the
+  -- actual destination topline so its follow-up event cannot drive the other pane back.
+  local expected = {}
+  function s.sync(driver)
+    local body_win = s.body_win
     if
       not s.lock
       or not s.result
-      or not s.rows
-      or not s.body_win
       or s.closed
-      or not api.nvim_win_is_valid(s.body_win)
+      or not body_win
+      or not api.nvim_win_is_valid(body_win)
       or not api.nvim_win_is_valid(source)
     then
       return
     end
-    local info = vim.fn.getwininfo(source)[1]
-    local row = render.row(s.result, info.topline, s.rows, s.result.lines)
-    api.nvim_win_call(s.body_win, function()
-      vim.fn.winrestview({ topline = row, lnum = row, col = 0 })
+    driver = driver or source
+    local target, line
+    local top = vim.fn.getwininfo(driver)[1].topline
+    if driver == body_win then
+      target, line = source, render.line(s.result, top)
+    else
+      target, line = body_win, render.row(s.result, top)
+    end
+    local info = vim.fn.getwininfo(target)[1]
+    line = math.min(line, api.nvim_buf_line_count(api.nvim_win_get_buf(target)))
+    if line == info.topline then
+      return
+    end
+    api.nvim_win_call(target, function()
+      local v = vim.fn.winsaveview()
+      -- Keep the editing cursor when it can stay on screen. Otherwise move it
+      -- just far enough for Neovim to accept the new viewport.
+      v.lnum = math.max(line, math.min(v.lnum, line + info.height - 1))
+      v.topline, v.skipcol, v.topfill = line, 0, 0
+      vim.fn.winrestview(v)
     end)
-    pages.draw(s)
+    expected[target] = vim.fn.getwininfo(target)[1].topline
+  end
+
+  local function scrolled(win)
+    local change = win and vim.v.event[tostring(win)]
+    if not change or change.topline == 0 or not api.nvim_win_is_valid(win) then
+      return false
+    end
+    local echo = expected[win] == vim.fn.getwininfo(win)[1].topline
+    expected[win] = nil
+    return not echo
   end
 
   local function layout()
@@ -128,11 +159,11 @@ local function open()
     local name = api.nvim_buf_get_name(srcbuf)
     local directory = name ~= "" and vim.fs.dirname(name) or cwd
     local started = vim.uv.hrtime()
-    s.settings = layout()
+    s.layout = layout()
     s.running, s.status = true, "Rendering…"
     s.redraw()
     s.cancel = render.start(
-      { text = table.concat(lines, "\n") .. "\n", cwd = directory, settings = s.settings },
+      { text = table.concat(lines, "\n") .. "\n", cwd = directory, layout = s.layout },
       function(result, err)
         s.running, s.cancel = false, nil
         if s.closed or rev ~= s.revision then
@@ -157,6 +188,7 @@ local function open()
         end
         s.redraw()
         s.sync()
+        pages.draw(s)
         if result and old then
           vim.fn.delete(old.dir, "rf")
         end
@@ -188,7 +220,7 @@ local function open()
       return
     end
     s.closed = true
-    sessions[source], sessions[pane] = nil, nil
+    sessions[source], sessions[pane], page_buffers[body] = nil, nil, nil
     s.timer:stop()
     s.timer:close()
     api.nvim_del_augroup_by_id(group)
@@ -259,14 +291,19 @@ local function open()
     end,
   })
   event("WinScrolled", {
-    callback = function()
+    callback = function(ev)
       if s.closed then
         return
       end
-      if vim.v.event[tostring(source)] then
-        s.sync()
+      local from_source, from_body = scrolled(source), scrolled(s.body_win)
+      if from_body and (not from_source or tonumber(ev.match) == s.body_win) then
+        s.sync(s.body_win)
+      elseif from_source then
+        s.sync(source)
       end
-      pages.draw(s)
+      if from_source or from_body or vim.v.event[tostring(s.body_win)] then
+        pages.draw(s)
+      end
     end,
   })
   event({ "WinResized", "ColorScheme" }, {
@@ -275,7 +312,7 @@ local function open()
         if s.closed or not api.nvim_win_is_valid(pane) then
           return
         end
-        if s.settings ~= layout() then
+        if not vim.deep_equal(s.layout, layout()) then
           s.request()
         end
         s.redraw()

@@ -35,12 +35,22 @@ assert(#s.result.anchors >= 5, vim.inspect(s.result.anchors))
 assert(s.result.anchors[1].line == 1 and s.result.anchors[1].page == 1, "unexpected leading page")
 assert(s.result.anchors[#s.result.anchors].page > 1)
 assert(table.concat(writes):find("a=T,U=1", 1, true), "visible PNG was never transmitted")
+-- A published dynamic bitmap keeps its original geometry during a split drag.
+local pane_width = vim.api.nvim_win_get_width(s.pane)
+local original = assert(s.visible[1]).spec
+vim.api.nvim_win_set_width(s.pane, pane_width - 8)
+s.app.relayout()
+s.redraw()
+assert(s.visible[1].spec == original, "resize scaled the previous dynamic image")
+vim.api.nvim_win_set_width(s.pane, pane_width)
+s.app.relayout()
+s.redraw()
 local first = s.result
 local first_id = assert(s.visible[1]).spec.id
 local first_count = #writes
 local row = require("docshow.render").row
-local last_row = row(first, #lines, s.rows, #lines)
-assert(last_row > s.rows, "source locations on later pages mapped back to the first page")
+local last_row = row(first, #lines)
+assert(last_row > first.rows, "source locations on later pages mapped back to the first page")
 assert(vim.tbl_count(s.visible) < #first.pages, "the initial viewport transmitted every page")
 vim.api.nvim_buf_set_lines(0, -2, -1, false, { "![missing](missing-docshow-test.png)" })
 wait(function()
@@ -66,6 +76,18 @@ for _, paper in ipairs({ "A4", "A5", "Letter" }) do
     return s.result ~= previous or s.error
   end)
   assert(not s.error, s.error)
+  if paper == "A4" then
+    local initial = s.result
+    vim.api.nvim_win_set_width(s.pane, pane_width + 12)
+    vim.api.nvim_exec_autocmds("WinResized", {})
+    wait(function()
+      return s.result ~= initial
+    end)
+    local target_px = vim.api.nvim_win_get_width(s.pane) * image.cell_px().w
+    assert(s.result.px.w > initial.px.w and s.result.px.w >= target_px, "A4 bitmap did not gain pixels")
+    assert(#s.result.pages == #initial.pages, "resizing changed A4 pagination")
+    vim.api.nvim_win_set_width(s.pane, pane_width)
+  end
 end
 local path = s.result.dir
 vim.cmd("Docshow markdown toggle")

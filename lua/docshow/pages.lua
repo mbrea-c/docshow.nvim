@@ -64,13 +64,11 @@ function M.draw(s)
     resize(s.body, 1)
     return
   end
-  local cols = math.min(296, api.nvim_win_get_width(win))
-  local cell = image.cell_px()
-  local rows =
-    math.max(1, math.min(296, math.floor(result.px.h / result.px.w * cols * cell.w / cell.h + 0.5)))
+  -- The terminal clips the committed placement at the right edge during a resize.
+  -- Only a newly rendered page changes its scale or line stride.
+  local cols, rows = result.cols, result.rows
   local stride = rows + 1
   resize(s.body, #result.pages * stride - 1)
-  s.rows = rows
   local top = vim.fn.getwininfo(win)[1].topline
   local first = math.floor((top - 1) / stride) + 1
   local last = math.min(#result.pages, math.floor((top + api.nvim_win_get_height(win) - 2) / stride) + 2)

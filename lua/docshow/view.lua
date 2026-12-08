@@ -65,6 +65,7 @@ function M.component(_, props)
         height = 1,
         wrap = false,
         render = "always",
+        capture_cursor = true,
       },
     }
   )

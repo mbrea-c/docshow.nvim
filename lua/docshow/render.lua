@@ -9,23 +9,41 @@ local filter = vim.fs.joinpath(
   "positions.lua"
 )
 
+local sheets = { A4 = { "a4", 210 / 25.4 }, A5 = { "a5", 148 / 25.4 }, Letter = { "us-letter", 8.5 } }
+
 function M.options(width, cell, paper, colors)
   local normal = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
   local light = vim.o.background == "light"
   local print_mode = colors == "Print"
   local fg = print_mode and 0 or normal.fg or (light and 0x202020 or 0xdedede)
   local bg = print_mode and 0xffffff or normal.bg or (light and 0xffffff or 0x202020)
-  local size = ({ A4 = '"a4"', A5 = '"a5"', Letter = '"us-letter"' })[paper]
-  -- 96 pixels per inch. Bound dynamic page height so an edit can reuse other pages.
-  local width_pt = math.max(72, width * cell.w * 72 / 96)
-  local settings = size and (size .. ", margin: 8%")
-    or ("width: %.2fpt, height: %.2fpt, margin: 4%%"):format(width_pt, math.max(180, width_pt * 1.4))
-  return ('#set page(%s, fill: rgb("#%06x"))\n#set text(fill: rgb("#%06x")%s)'):format(
-    settings,
-    bg,
-    fg,
-    size and "" or (", size: %.2fpt"):format(cell.h * 0.60)
-  )
+  -- Dynamic layout uses 96 logical pixels per inch. Raster density is independent:
+  -- sample twice per terminal pixel in each direction, including on HiDPI screens.
+  local raster_width = 2 * width * cell.w
+  local sheet = sheets[paper]
+  local ppi, page, text_size
+  if sheet then
+    page = ('"%s", margin: 8%%'):format(sheet[1])
+    ppi = raster_width / sheet[2]
+    text_size = ""
+  else
+    local pixels = width * cell.w
+    local rows = math.max(1, math.min(296, math.floor(math.max(240, pixels * 1.4) / cell.h + 0.5)))
+    page = ("width: %.4fpt, height: %.4fpt, margin: 4%%"):format(pixels * 72 / 96, rows * cell.h * 72 / 96)
+    ppi = 192
+    text_size = (", size: %.2fpt"):format(cell.h * 0.60)
+  end
+  return {
+    settings = ('#set page(%s, fill: rgb("#%06x"))\n#set text(fill: rgb("#%06x")%s)'):format(
+      page,
+      bg,
+      fg,
+      text_size
+    ),
+    cols = width,
+    cell = cell,
+    ppi = ppi,
+  }
 end
 
 function M.start(opts, done)
@@ -80,11 +98,30 @@ function M.start(opts, done)
     local header = file:read(24)
     file:close()
     local px = assert(require("fibrous.image.dims").png(header), "Invalid Typst PNG")
-    finish({ pages = pages, anchors = anchors, dir = dir, px = px }, nil)
+    local layout = opts.layout
+    local rows = math.floor(px.h / px.w * layout.cols * layout.cell.w / layout.cell.h + 0.5)
+    finish({
+      pages = pages,
+      anchors = anchors,
+      dir = dir,
+      px = px,
+      cols = layout.cols,
+      rows = math.max(1, math.min(296, rows)),
+      ppi = layout.ppi,
+    }, nil)
   end
   local function convert(typ)
     run(
-      { typst, "compile", "--root", opts.cwd, "--ppi", "96", "-", dir .. "/page-{p}.png" },
+      {
+        typst,
+        "compile",
+        "--root",
+        opts.cwd,
+        "--ppi",
+        ("%.8f"):format(opts.layout.ppi),
+        "-",
+        dir .. "/page-{p}.png",
+      },
       typ,
       function()
         run(
@@ -111,7 +148,7 @@ function M.start(opts, done)
       },
       opts.text,
       function(typ)
-        convert(opts.settings .. "\n" .. typ)
+        convert(opts.layout.settings .. "\n" .. typ)
       end
     )
   end)
@@ -127,24 +164,50 @@ function M.start(opts, done)
   end
 end
 
--- Continuous position across pages, in rendered buffer rows (including page gaps).
-function M.row(result, line, rows, lines)
-  local prev = { line = 1, page = 1, y = 0 }
-  local after
+-- Both scroll directions use the same block anchors in source lines and display rows.
+-- Cache them with the published raster so wheel events only need a binary search.
+local function positions(result)
+  if result.positions then
+    return result.positions
+  end
+  local rows = result.rows
+  local points = { { line = 1, row = 1 } }
   for _, anchor in ipairs(result.anchors) do
-    if anchor.line > line then
-      after = anchor
-      break
+    local row = 1 + (anchor.page - 1) * (rows + 1) + anchor.y * result.ppi / 72 / result.px.h * rows
+    local prev = points[#points]
+    if anchor.line > prev.line and row > prev.row and anchor.line <= result.lines then
+      points[#points + 1] = { line = anchor.line, row = row }
     end
-    prev = anchor
   end
-  local function row(a)
-    return (a.page - 1) * (rows + 1) + a.y * 96 / 72 / result.px.h * rows
+  points[#points + 1] = { line = result.lines + 1, row = #result.pages * (rows + 1) }
+  result.positions = points
+  return points
+end
+
+local function interpolate(points, value, from, to)
+  local left, right = 1, #points
+  while right - left > 1 do
+    local mid = math.floor((left + right) / 2)
+    if points[mid][from] <= value then
+      left = mid
+    else
+      right = mid
+    end
   end
-  local last = #result.pages * (rows + 1) - 1
-  local delta = ((after and row(after) or last) - row(prev))
-    / math.max(1, (after and after.line or lines + 1) - prev.line)
-  return math.max(1, math.min(last, 1 + math.floor(row(prev) + delta * (line - prev.line))))
+  local a, b = points[left], points[right]
+  local fraction = math.max(0, math.min(1, (value - a[from]) / (b[from] - a[from])))
+  return math.floor(a[to] + fraction * (b[to] - a[to]) + 0.5)
+end
+
+function M.row(result, line)
+  return math.min(
+    #result.pages * (result.rows + 1) - 1,
+    interpolate(positions(result), line, "line", "row")
+  )
+end
+
+function M.line(result, row)
+  return math.min(result.lines, interpolate(positions(result), row, "row", "line"))
 end
 
 return M

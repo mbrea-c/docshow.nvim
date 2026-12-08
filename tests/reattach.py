@@ -90,8 +90,10 @@ def main():
         def expr(lua):
             assert server.poll() is None, "headless server exited"
             result = subprocess.run(["nvim", "--server", sock, "--remote-expr", "luaeval(" + repr(lua) + ")"],
-                                    env=env, text=True, capture_output=True, check=True)
-            return (result.stdout + result.stderr).strip()
+                                    env=env, text=True, capture_output=True)
+            output = (result.stdout + result.stderr).strip()
+            assert result.returncode == 0, f"{lua}: {output}"
+            return output
 
         def ready():
             return expr('require("docshow").current().result ~= nil and 1 or 0') == "1"
@@ -106,7 +108,9 @@ def main():
             capture = Path(tmp) / ("kitty-" + str(font) + ".log")
             proc = launch(stack, ["kitty", "--config", "NONE", "--dump-bytes", str(capture),
                 "--listen-on", "unix:" + str(Path(tmp) / "kitty-control"), "-o", "allow_remote_control=socket-only",
-                "-o", "linux_display_server=x11", "-o", "font_size=" + str(font),
+                "-o", "linux_display_server=x11", "-o", "remember_window_size=no",
+                "-o", "initial_window_width=100c", "-o", "initial_window_height=32c",
+                "-o", "font_size=" + str(font),
                 str(Path(fibrous).resolve() / "bin/fibrous-remote-ui"), sock], env=env)
             return proc, capture
 
@@ -133,6 +137,100 @@ def main():
             print("Captured bytes", len(data), "transfers", data.count(b"a=T,U=1"), "cells", data.count(chr(0x10eeee).encode()))
             print(expr('vim.inspect(vim.tbl_keys(require("docshow").current().visible))'))
             raise
+        session = 'require("docshow").current()'
+        source_win = int(expr(session + '.source'))
+        body_win = int(expr(session + '.body_win'))
+
+        def top(win):
+            return int(expr(f'vim.fn.getwininfo({win})[1].topline'))
+
+        def wheel(win):
+            pos = f'vim.fn.win_screenpos({win})'
+            for _ in range(4):
+                expr(f'vim.api.nvim_input_mouse("wheel","down","",0,{pos}[1]+1,{pos}[2]+1) or 1')
+
+        def wheel_pair(driver, follower):
+            before, other = top(driver), top(follower)
+            wheel(driver)
+            eventually(lambda: top(driver) > before, "wheel did not scroll its target")
+            eventually(lambda: top(follower) > other, "locked pane did not follow the wheel")
+            assert int(expr("vim.api.nvim_get_current_win()")) == follower, "wheel stole keyboard focus"
+            settled = (top(driver), top(follower))
+            time.sleep(0.25)
+            assert (top(driver), top(follower)) == settled, "scroll lock bounced"
+
+        pane = int(expr(session + '.pane'))
+        pane_width = int(expr(f'vim.api.nvim_win_get_width({pane})'))
+        wider = min(pane_width + 12, int(expr('vim.o.columns')) - 3)
+
+        def rendered_at(cols):
+            pixels = int(expr(session + '.result.px.w'))
+            return int(expr(session + '.result.cols')) == cols and abs(pixels - 2 * cols * width()) <= 1
+
+        try:
+            eventually(lambda: rendered_at(pane_width), "dynamic PNG has the wrong pixel density")
+        except AssertionError:
+            print(expr('(function() local s = ' + session + '; return vim.inspect({pane = vim.api.nvim_win_get_width(s.pane), layout = s.layout, cols = s.result.cols, pixels = s.result.px, error = s.error}) end)()'))
+            print("expected pane width", pane_width, "cell width", width())
+            raise
+        # Inspect the published placement in the same event-loop turn as
+        # the split resize, before the debounced Markdown render can complete.
+        placement = ('(function() local s = ' + session + '; local old = s.visible[1].spec; '
+                     + f'vim.api.nvim_win_set_width(s.pane, {wider}); s.app.relayout(); s.redraw(); '
+                     + 'return s.visible[1].spec == old and 1 or 0 end)()')
+        assert expr(placement) == "1", "split drag stretched the published page"
+        eventually(lambda: rendered_at(wider), "dynamic preview never reflowed after widening")
+        expr('(function() local s = ' + session + '; s.paper = "A4"; s.request() end)() or 1')
+        eventually(lambda: expr(session + '.layout.settings:find("a4", 1, true) and 1 or 0') == "1"
+                   and expr(session + '.running and 1 or 0') == "0", "A4 did not render")
+        pagination = int(expr('#' + session + '.result.pages'))
+        raster_widths = []
+        for cols in (pane_width, wider):
+            expr(f'vim.api.nvim_win_set_width({pane}, {cols}) or 1')
+            eventually(lambda: rendered_at(cols), "A4 did not rerasterize at the new width")
+            raster_widths.append(int(expr(session + '.result.px.w')))
+            assert int(expr('#' + session + '.result.pages')) == pagination, "A4 pagination changed"
+        print("A4 widths in pixels", raster_widths, "pages", pagination)
+
+        # Walk the paper menu, color menu and lock checkbox on the top row.
+        expr(session + '.app.focus() or 1')
+        expr(f'vim.api.nvim_win_set_cursor({pane}, {{1, 0}}) or 1')
+        def cursor_col():
+            return int(expr(f'vim.api.nvim_win_get_cursor({pane})[2]'))
+
+        edges = ('(function() local api = vim.api; local found = 0; '
+                 'for _, w in ipairs(api.nvim_tabpage_list_wins(0)) do '
+                 f'if vim.w[w].fibrous_widget_outline == {pane} then '
+                 'found = found + 1; local y = api.nvim_win_get_position(w)[1]; '
+                 'local glyph = api.nvim_buf_get_lines(api.nvim_win_get_buf(w), 0, 1, false)[1]; '
+                 'if y == 0 and glyph ~= "│" then return -1 end end end; return found end)()')
+        for index in range(3):
+            if index:
+                previous = cursor_col()
+                expr('vim.api.nvim_input("l")')
+                eventually(lambda: cursor_col() > previous, "widget mode missed a toolbar control")
+            eventually(lambda: int(expr(edges)) > 0, "outline covered the top-row control")
+
+        expr(f'vim.api.nvim_set_current_win({body_win}) or 1')
+        for key, sign in (("<C-d>", 1), ("<C-u>", -1)):
+            before, other = top(body_win), top(source_win)
+            expr(f'vim.api.nvim_input("{key}")')
+            eventually(lambda: (top(body_win) - before) * sign > 0, key + " did not scroll the page area")
+            eventually(lambda: (top(source_win) - other) * sign > 0, "source did not follow " + key)
+            assert int(expr("vim.api.nvim_get_current_win()")) == body_win, key + " left the preview"
+        expr(f'vim.api.nvim_set_current_win({source_win}) or 1')
+        wheel_pair(body_win, source_win)
+        expr(f'vim.api.nvim_set_current_win({body_win}) or 1')
+        wheel_pair(source_win, body_win)
+        assert expr(session + ' ~= nil and 1 or 0') == "1", "focused page did not resolve its Docshow session"
+        expr('(function() local s = ' + session + '; s.lock = false; s.redraw() end)() or 1')
+        before, other = top(source_win), top(body_win)
+        wheel(source_win)
+        eventually(lambda: top(source_win) > before, "unlocked wheel did not move")
+        time.sleep(0.25)
+        assert top(body_win) == other, "preview followed with lock off"
+        expr('(function() local s = ' + session + '; s.lock = true; s.sync() end)() or 1')
+        expr(f'vim.api.nvim_set_current_win({source_win}) or 1')
         expr('vim.cmd("normal! Gzt") or 1')
         eventually(lambda: int(expr('vim.fn.getwininfo(require("docshow").current().body_win)[1].topline')) > 1,
                    "scroll lock did not follow the source viewport")
@@ -141,8 +239,9 @@ def main():
         subprocess.run(["kitten", "@", "--to", "unix:" + str(Path(tmp) / "kitty-control"),
                         "set-font-size", "14"], env=env, check=True)
         eventually(lambda: width() > first_width, "font change did not update the attached server")
-        first.terminate()
-        first.wait(5)
+        subprocess.run(["kitten", "@", "--to", "unix:" + str(Path(tmp) / "kitty-control"),
+                        "close-window"], env=env, check=True)
+        first.wait(15)
         eventually(lambda: expr("#vim.api.nvim_list_uis()") == "0", "first TUI did not detach")
         _, capture = attach(17)
         eventually(lambda: geometry() and width() > first_width, "reattach kept the old font size")
