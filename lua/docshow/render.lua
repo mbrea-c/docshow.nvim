@@ -1,5 +1,6 @@
 -- One immutable Markdown revision per render. Only the visible PNGs are read
 -- into Neovim; all page files stay available until the next successful swap.
+local fonts = require("docshow.fonts")
 local M = {}
 local pandoc = "pandoc"
 local typst = "typst"
@@ -11,30 +12,12 @@ local filter = vim.fs.joinpath(
 
 local sheets = { A4 = { "a4", 210 / 25.4 }, A5 = { "a5", 148 / 25.4 }, Letter = { "us-letter", 8.5 } }
 
-local families
 function M.fonts(done)
-  if families then
-    done(families)
-    return
-  end
-  local ok = pcall(
-    vim.system,
-    { typst, "fonts" },
-    { text = true },
-    vim.schedule_wrap(function(out)
-      if out.code == 0 then
-        families = vim.split(out.stdout, "\n", { plain = true, trimempty = true })
-      end
-      done(families)
-    end)
-  )
-  if not ok then
-    done(nil)
-  end
+  fonts.load(typst, done)
 end
 
-local function font_arg(family)
-  return 'font: "' .. family:gsub("\\", "\\\\"):gsub('"', '\\"') .. '"'
+local function quote_family(family)
+  return '"' .. family:gsub("\\", "\\\\"):gsub('"', '\\"') .. '"'
 end
 
 function M.options(width, cell, paper, style)
@@ -65,6 +48,14 @@ function M.options(width, cell, paper, style)
     margin = ("(rest: %s, bottom: %s + %spt)"):format(margin, margin, 2 * (size or 11))
     page = page .. ', numbering: "1"'
   end
+  local aliases = {}
+  local function font_arg(family)
+    if vim.tbl_contains(fonts.generic, family) then
+      aliases[family] = true
+      return "font: docshow-" .. family
+    end
+    return "font: " .. quote_family(family)
+  end
   local text = { ('fill: rgb("#%06x")'):format(fg) }
   if size then
     text[#text + 1] = ("size: %spt"):format(size)
@@ -87,6 +78,7 @@ function M.options(width, cell, paper, style)
   end
   return {
     settings = table.concat(rules, "\n"),
+    aliases = aliases,
     cols = width,
     cell = cell,
     ppi = ppi,
@@ -195,7 +187,32 @@ function M.start(opts, done)
       },
       opts.text,
       function(typ)
-        convert(opts.layout.settings .. "\n" .. typ)
+        local document = opts.layout.settings .. "\n" .. typ
+        if not next(opts.layout.aliases) then
+          convert(document)
+          return
+        end
+        M.fonts(function(_, matches)
+          if stopped then
+            return finish(nil, "Preview closed")
+          end
+          local bindings = {}
+          for _, alias in ipairs(fonts.generic) do
+            if opts.layout.aliases[alias] then
+              local family = matches and matches[alias]
+              if not family then
+                return finish(
+                  nil,
+                  "No "
+                    .. alias
+                    .. " font is available to Typst. Install a font or choose a named family in Settings."
+                )
+              end
+              bindings[#bindings + 1] = "#let docshow-" .. alias .. " = " .. quote_family(family)
+            end
+          end
+          convert(table.concat(bindings, "\n") .. "\n" .. document)
+        end)
       end
     )
   end)

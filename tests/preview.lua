@@ -148,6 +148,35 @@ for _, key in ipairs({ "body_font", "heading_font", "code_font" }) do
   assert(not s.error, s.error)
   assert(s.visible[1].spec.b64 ~= png, key .. " did not change the rendered page")
 end
+-- All three generic choices must render identically to their resolved families.
+local families, matches
+require("docshow.render").fonts(function(list, resolved)
+  families, matches = list, resolved
+end)
+wait(function()
+  return families ~= nil
+end)
+assert(matches, "no generic font families were resolved")
+local aliases = { body_font = "serif", heading_font = "sans-serif", code_font = "monospace" }
+for role, alias in pairs(aliases) do
+  assert(matches[alias] and vim.tbl_contains(families, matches[alias]), "unavailable family for " .. alias)
+  s.style[role] = alias
+end
+local function font_page()
+  local before = s.result
+  s.request()
+  wait(function()
+    return s.result ~= before or s.error
+  end)
+  assert(not s.error, s.error)
+  return s.visible[1].spec.b64
+end
+local generic_page = font_page()
+for role, alias in pairs(aliases) do
+  assert(s.style[role] == alias, "render changed the selected alias")
+  s.style[role] = matches[alias]
+end
+assert(font_page() == generic_page, "generic and named fonts produced different pages")
 -- Both numbering options change the rendered document independently.
 local markdown = { "# First", "## Nested", "### Leaf", "# Aside {.unnumbered}", "# Last" }
 previous = s.result

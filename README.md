@@ -45,6 +45,8 @@ Rendering starts after 200 ms without an edit. Each preview runs one render at a
 
 Open **Settings** in the preview toolbar to choose fonts for body text, headings, and code, change the text size in points, or switch between Editor and Print colors. Type in a font field to filter the families available to Typst on the Neovim host. Use `<C-n>` and `<C-p>` to browse matches and `<CR>` to select one. **Apply** rerenders this preview. **Cancel** or `q` from the popup discards the draft.
 
+Each font menu starts with `Automatic`, `sans-serif`, `serif`, and `monospace`. The three generic families follow Fontconfig preferences on the machine running Neovim. Docshow uses an available fallback from the same category when it cannot match that preference. You can use the same names in `setup()`.
+
 **Number headings** adds hierarchical section numbers such as `1`, `1.1`, and `1.1.1`. A heading marked `{.unnumbered}` stays outside the count. **Show page numbers** puts the page number in the footer. Both options start off and affect only the rendered preview.
 
 Set defaults for new previews in your Neovim config.
@@ -56,7 +58,7 @@ require("docshow").setup({
   style = {
     colors = "Editor",
     body_font = "Libertinus Serif",
-    heading_font = "New Computer Modern",
+    heading_font = "sans-serif",
     code_font = "DejaVu Sans Mono",
     font_size = 12,
     heading_numbering = true,

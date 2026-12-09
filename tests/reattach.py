@@ -235,6 +235,16 @@ def main():
                 if focused() != popup:
                     press("<Esc>")
                 eventually(lambda: focused() == popup, "font dropdown did not return focus")
+                press("j<CR>")
+                eventually(lambda: focused() != popup, "heading font field did not gain focus")
+                def generic_choices():
+                    return expr('(function() for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do '
+                                'local b = vim.api.nvim_win_get_buf(w); local rows = vim.api.nvim_buf_get_lines(b,0,4,false); '
+                                'if table.concat(vim.tbl_map(vim.trim, rows), "|") == "Automatic|sans-serif|serif|monospace" '
+                                'then return 1 end end return 0 end)()') == "1"
+                eventually(generic_choices, "generic families are missing from the dropdown")
+                press("<C-n><C-y><Esc>")
+                eventually(lambda: focused() == popup, "generic font selection did not return focus")
                 def toggle_setting(label):
                     assert int(expr(f'vim.fn.search("{label}", "w")')) > 0, label + " missing from Settings"
                     press("<CR>")
@@ -247,6 +257,7 @@ def main():
                 eventually(lambda: expr(session + '.layout.settings:find("DejaVu Sans Mono", 1, true) and 1 or 0') == "1"
                            and expr(session + '.running and 1 or 0') == "0", "font change did not render")
                 assert expr(session + '.style.heading_numbering and 1 or 0') == "1", "numbering did not apply"
+                assert expr(session + '.style.heading_font or ""') == "sans-serif", "generic selection was lost"
                 revision = int(expr(session + '.revision'))
                 press("<CR>")
                 eventually(lambda: focused() != pane, "Settings did not reopen")

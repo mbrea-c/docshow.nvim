@@ -6,6 +6,7 @@ local render = require("docshow.render")
 local M = {}
 
 local automatic = "Automatic"
+local font_presets = vim.list_extend({ automatic }, require("docshow.fonts").generic)
 local fonts =
   { { "Body font", "body_font" }, { "Heading font", "heading_font" }, { "Code font", "code_font" } }
 
@@ -15,7 +16,7 @@ function M.open(session, on_unmount)
   local width = math.max(1, math.min(50, vim.o.columns - 4))
   local stacked = width < 30
   local field_width = math.max(1, width - (stacked and 2 or 16))
-  local choices = { automatic }
+  local choices = font_presets
   local allow_unlisted = true
   local message, handle
   local font_status = "Loading fonts…"
@@ -139,7 +140,7 @@ function M.open(session, on_unmount)
     if not api.nvim_win_is_valid(handle.winid) then
       return
     end
-    local unique = { [automatic] = true }
+    local unique = {}
     for _, name in ipairs(installed or {}) do
       unique[name] = true
     end
@@ -149,10 +150,12 @@ function M.open(session, on_unmount)
         unique[name] = true
       end
     end
-    unique[automatic] = nil
-    choices = vim.tbl_keys(unique)
-    table.sort(choices)
-    table.insert(choices, 1, automatic)
+    for _, preset in ipairs(font_presets) do
+      unique[preset] = nil
+    end
+    local names = vim.tbl_keys(unique)
+    table.sort(names)
+    choices = vim.list_extend(vim.list_slice(font_presets), names)
     allow_unlisted = not installed or #installed == 0
     font_status = allow_unlisted and "Font list unavailable. Type a family name." or nil
     handle.set_props({})
