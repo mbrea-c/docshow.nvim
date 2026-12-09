@@ -25,6 +25,7 @@
             substituteInPlace lua/docshow/render.lua \
               --replace-fail 'local pandoc = "pandoc"' 'local pandoc = "${pkgs.pandoc}/bin/pandoc"' \
               --replace-fail 'local typst = "typst"' 'local typst = "${typst}"'
+          '' + pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
             substituteInPlace lua/docshow/fonts.lua \
               --replace-fail 'local fc_match = "fc-match"' 'local fc_match = "${pkgs.fontconfig}/bin/fc-match"'
           '';
@@ -50,6 +51,7 @@
           DOCSHOW_PATH = self.packages.${system}.default;
         } ''
           export HOME="$TMPDIR"
+          nvim --headless -u NONE -i NONE -l ${self}/tests/macos_fonts.lua
           nvim --headless -u NONE -i NONE -l ${self}/tests/preview.lua
           touch "$out"
         '';

@@ -1,5 +1,10 @@
 local M = { generic = { "sans-serif", "serif", "monospace" } }
 local fc_match = "fc-match"
+local mac_families = {
+  ["sans-serif"] = { "Helvetica Neue", "Helvetica", "Arial" },
+  serif = { "Times", "Times New Roman", "Georgia" },
+  monospace = { "Menlo", "Monaco", "Courier New" },
+}
 local fallback = {
   ["sans-serif"] = {
     "Helvetica Neue",
@@ -59,9 +64,11 @@ function M.load(typst, done)
     for _, family in ipairs(families) do
       available[family:lower()] = family
     end
+    local mac = vim.fn.has("mac") == 1
+    local use_fontconfig = not mac and vim.fn.executable(fc_match) == 1
     local remaining = #M.generic
     for _, alias in ipairs(M.generic) do
-      lines({ fc_match, "--format", "%{[]family{%{family}\\n}}", "--", alias }, function(preferred)
+      local function resolve(preferred)
         vim.list_extend(preferred, fallback[alias])
         for _, name in ipairs(preferred) do
           if available[name:lower()] then
@@ -73,7 +80,12 @@ function M.load(typst, done)
         if remaining == 0 then
           publish(families, matches)
         end
-      end)
+      end
+      if use_fontconfig then
+        lines({ fc_match, "--format", "%{[]family{%{family}\\n}}", "--", alias }, resolve)
+      else
+        resolve(mac and vim.list_slice(mac_families[alias]) or {})
+      end
     end
   end)
 end
