@@ -10,18 +10,43 @@ local font_presets = vim.list_extend({ automatic }, require("docshow.fonts").gen
 local fonts =
   { { "Body font", "body_font" }, { "Heading font", "heading_font" }, { "Code font", "code_font" } }
 
+local function popup_width()
+  return math.max(1, math.min(50, vim.o.columns - 4))
+end
+
 function M.open(session, on_unmount)
   local original = vim.deepcopy(session.style)
   local draft = vim.deepcopy(original)
   local applied, previewed = false, false
   local size = draft.font_size and tostring(draft.font_size) or automatic
-  local width = math.max(1, math.min(50, vim.o.columns - 4))
-  local stacked = width < 30
-  local field_width = math.max(1, width - (stacked and 2 or 16))
+  local opts = { width = popup_width(), mode = "scroll", border = "rounded", zindex = 80 }
   local choices = font_presets
   local allow_unlisted = true
-  local message, handle
+  local message, handle, resize_autocmd
   local font_status = "Loading fonts…"
+
+  local function fit()
+    local usable = vim.o.lines - vim.o.cmdheight
+    local rows = api.nvim_buf_line_count(handle.bufnr)
+    local height = math.max(1, math.min(rows, usable - 2))
+    local row = math.max(0, math.floor((usable - height - 2) / 2))
+    local col = math.max(0, math.floor((vim.o.columns - opts.width - 2) / 2))
+    if opts.height ~= height or opts.row ~= row or opts.col ~= col
+      or api.nvim_win_get_width(handle.winid) ~= opts.width then
+      opts.height, opts.row, opts.col = height, row, col
+      handle.relayout()
+    end
+    -- Neovim can keep the old scroll offset after the whole form fits again.
+    if rows <= height and vim.fn.getwininfo(handle.winid)[1].topline > 1 then
+      api.nvim_win_call(handle.winid, function() vim.fn.winrestview({ topline = 1 }) end)
+    end
+  end
+
+  local function redraw()
+    opts.width = popup_width()
+    handle.set_props({})
+    fit()
+  end
 
   local function preview()
     if draft.colors == "Paper" then
@@ -36,7 +61,7 @@ function M.open(session, on_unmount)
         session.request()
       end
     end
-    handle.set_props({})
+    redraw()
   end
 
   local function close()
@@ -47,7 +72,7 @@ function M.open(session, on_unmount)
     local number = tonumber(size)
     if size ~= automatic and not config.valid_size(number) then
       message = "Enter a positive size in points."
-      handle.set_props({})
+      redraw()
       return
     end
     applied = true
@@ -60,6 +85,8 @@ function M.open(session, on_unmount)
   end
 
   local function field(label, value, options, free_text, select)
+    local stacked = opts.width < 30
+    local field_width = math.max(1, opts.width - (stacked and 2 or 16))
     return {
       comp = stacked and ui.col or ui.row,
       props = { gap = stacked and 0 or 1 },
@@ -88,7 +115,7 @@ function M.open(session, on_unmount)
         checked = draft[key],
         on_toggle = function(checked)
           draft[key] = checked
-          handle.set_props({})
+          redraw()
         end,
       },
     }
@@ -152,7 +179,7 @@ function M.open(session, on_unmount)
                 preview()
               else
                 message = "Enter a whole percentage from 0 to 100."
-                handle.set_props({})
+                redraw()
               end
             end
           )
@@ -173,13 +200,15 @@ function M.open(session, on_unmount)
     end
     rows[#rows + 1] = checkbox("Number headings", "heading_numbering")
     rows[#rows + 1] = checkbox("Show page numbers", "page_numbering")
-    rows[#rows + 1] = {
-      comp = ui.label,
-      props = {
-        text = message or font_status or "",
-        style = { text_hl = message and "DiagnosticWarn" or "Comment" },
-      },
-    }
+    if message or font_status then
+      rows[#rows + 1] = {
+        comp = ui.label,
+        props = {
+          text = message or font_status,
+          style = { text_hl = message and "DiagnosticWarn" or "Comment" },
+        },
+      }
+    end
     rows[#rows + 1] = {
       comp = ui.row,
       props = { gap = 2 },
@@ -191,29 +220,31 @@ function M.open(session, on_unmount)
     return { comp = ui.col, props = { style = { padding = 1 } }, children = rows }
   end
 
-  handle = mount.floating(form, {}, {
-    width = width,
-    height = math.max(1, math.min(stacked and 16 or 11, vim.o.lines - vim.o.cmdheight - 2)),
-    mode = "scroll",
-    border = "rounded",
-    zindex = 80,
-    on_unmount = function()
-      if previewed and not applied and not session.closed and not vim.deep_equal(original, session.style) then
-        session.style = original
-        session.request()
-      end
-      on_unmount()
-      if not session.closed then
-        session.app.focus()
-      end
-    end,
-  })
+  opts.on_unmount = function()
+    api.nvim_del_autocmd(resize_autocmd)
+    if previewed and not applied and not session.closed and not vim.deep_equal(original, session.style) then
+      session.style = original
+      session.request()
+    end
+    on_unmount()
+    if not session.closed then
+      session.app.focus()
+    end
+  end
+  handle = mount.floating(form, {}, opts)
+  fit()
+  resize_autocmd = api.nvim_create_autocmd("VimResized", { callback = function()
+    if api.nvim_win_is_valid(handle.winid) then
+      redraw()
+    end
+  end })
   api.nvim_win_set_config(handle.winid, { title = " Preview settings ", title_pos = "center" })
   for _, key in ipairs({ "q", "<Esc>" }) do
     vim.keymap.set("n", key, close, { buffer = handle.bufnr, nowait = true })
   end
   -- Start widget navigation at the first field, even when the action buttons
   -- are closer to the upper-left cell than the value column is.
+  local stacked = opts.width < 30
   api.nvim_win_set_cursor(handle.winid, { stacked and 3 or 2, stacked and 1 or 15 })
   handle.focus()
   render.fonts(function(installed)
@@ -238,7 +269,7 @@ function M.open(session, on_unmount)
     choices = vim.list_extend(vim.list_slice(font_presets), names)
     allow_unlisted = not installed or #installed == 0
     font_status = allow_unlisted and "Font list unavailable. Type a family name." or nil
-    handle.set_props({})
+    redraw()
   end)
   return handle
 end

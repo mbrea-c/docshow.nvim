@@ -254,7 +254,32 @@ s.paper, s.style.colors = "Dynamic", "Paper"
 s.style.paper_effects = require("fibrous.typeset.paper").settings()
 local paper = font_page()
 local layout_inode = assert(vim.uv.fs_stat(s.result.dir .. "/sheet-1.svg")).ino
+local editor_lines, editor_columns = vim.o.lines, vim.o.columns
+vim.o.lines = 60
 s.open_settings()
+local function check_fit()
+  local popup = s.popup
+  local rows = vim.api.nvim_buf_line_count(popup.bufnr)
+  local frame = vim.api.nvim_win_get_config(popup.winid)
+  local usable = vim.o.lines - vim.o.cmdheight
+  assert(frame.height == math.min(rows, usable - 2),
+    ("settings height %d for %d rows with %d usable"):format(frame.height, rows, usable))
+  assert(frame.row == math.floor((usable - frame.height - 2) / 2))
+  assert(frame.col == math.floor((vim.o.columns - frame.width - 2) / 2))
+  return rows
+end
+local function resize_settings(lines, columns)
+  vim.o.lines, vim.o.columns = lines, columns
+  vim.api.nvim_exec_autocmds("VimResized", {})
+  return check_fit()
+end
+local expanded = check_fit()
+assert(resize_settings(16, 28) > expanded, "narrow settings should stack the fields")
+assert(vim.api.nvim_buf_line_count(s.popup.bufnr) > vim.api.nvim_win_get_height(s.popup.winid))
+vim.api.nvim_win_call(s.popup.winid, function() vim.cmd("normal! Gzb") end)
+assert(vim.fn.getwininfo(s.popup.winid)[1].topline > 1, "small settings should scroll")
+assert(resize_settings(60, editor_columns) == expanded)
+assert(vim.fn.getwininfo(s.popup.winid)[1].topline == 1, "expanded settings still hide the first fields")
 local function activate(label)
   assert(vim.fn.search(label, "w") > 0, label)
   vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>",true,false,true),"xt",false)
@@ -264,6 +289,7 @@ activate("Fibre texture")
 wait(function() return s.result ~= previous or s.error end)
 assert(not s.error, s.error)
 assert(not s.style.paper_effects.grain.on and s.visible[1].spec.b64 ~= paper)
+assert(check_fit() < expanded, "settings did not shrink when a strength control disappeared")
 assert(assert(vim.uv.fs_stat(s.result.dir .. "/sheet-1.svg")).ino == layout_inode, "paper recompiled")
 previous = s.result
 activate("Ink bleed")
@@ -272,6 +298,8 @@ wait(function() return s.result ~= previous or s.error end)
 assert(not s.error, s.error)
 assert(s.style.paper_effects.grain.on and s.style.paper_effects.bleed.on)
 assert(s.visible[1].spec.b64 == paper, "Cancel left a stale draft paint")
+vim.o.lines = editor_lines
+vim.api.nvim_exec_autocmds("VimResized", {})
 s.open_settings()
 activate("Creases")
 activate("Apply")
