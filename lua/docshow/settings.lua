@@ -11,7 +11,9 @@ local fonts =
   { { "Body font", "body_font" }, { "Heading font", "heading_font" }, { "Code font", "code_font" } }
 
 function M.open(session, on_unmount)
-  local draft = vim.deepcopy(session.style)
+  local original = vim.deepcopy(session.style)
+  local draft = vim.deepcopy(original)
+  local applied, previewed = false, false
   local size = draft.font_size and tostring(draft.font_size) or automatic
   local width = math.max(1, math.min(50, vim.o.columns - 4))
   local stacked = width < 30
@@ -21,11 +23,24 @@ function M.open(session, on_unmount)
   local message, handle
   local font_status = "Loading fonts…"
 
+  local function preview()
+    if draft.colors == "Paper" then
+      draft.paper_effects = require("fibrous.typeset.paper").settings(draft.paper_effects)
+    end
+    if previewed or draft.colors == "Paper" then
+      local style = vim.deepcopy(original)
+      style.colors, style.paper_effects = draft.colors, vim.deepcopy(draft.paper_effects)
+      if not vim.deep_equal(style, session.style) then
+        session.style = style
+        previewed = true
+        session.request()
+      end
+    end
+    handle.set_props({})
+  end
+
   local function close()
     handle.unmount()
-    if not session.closed then
-      session.app.focus()
-    end
   end
 
   local function apply()
@@ -35,6 +50,7 @@ function M.open(session, on_unmount)
       handle.set_props({})
       return
     end
+    applied = true
     draft.font_size = number
     if not vim.deep_equal(draft, session.style) then
       session.style = vim.deepcopy(draft)
@@ -99,7 +115,62 @@ function M.open(session, on_unmount)
     end)
     rows[#rows + 1] = field("Colors", draft.colors, config.colors, false, function(value)
       draft.colors = value
+      preview()
     end)
+    if draft.colors == "Paper" then
+      draft.paper_effects = draft.paper_effects or require("fibrous.typeset.paper").settings()
+      rows[#rows + 1] =
+        { comp = ui.label, props = { text = "Paper settings", style = { text_hl = "Title" } } }
+      for _, item in ipairs({
+        { "grain", "Fibre texture" },
+        { "bleed", "Ink bleed" },
+        { "crease", "Creases" },
+        { "coffee", "Coffee stains" },
+      }) do
+        local effect = draft.paper_effects[item[1]]
+        rows[#rows + 1] = {
+          comp = ui.checkbox,
+          props = {
+            label = item[2],
+            checked = effect.on,
+            on_toggle = function(on)
+              effect.on = on
+              preview()
+            end,
+          },
+        }
+        if effect.on then
+          rows[#rows + 1] = field(
+            "Strength (%)",
+            tostring(effect.amount),
+            { "0", "25", "50", "75", "100" },
+            true,
+            function(value)
+              local amount = tonumber(value)
+              if amount and amount % 1 == 0 and amount >= 0 and amount <= 100 then
+                effect.amount, message = amount, nil
+                preview()
+              else
+                message = "Enter a whole percentage from 0 to 100."
+                handle.set_props({})
+              end
+            end
+          )
+          if effect.count then
+            rows[#rows + 1] = field(
+              "Per 24 sheets",
+              tostring(effect.count),
+              { "1", "2", "6", "24" },
+              false,
+              function(value)
+                effect.count = tonumber(value)
+                preview()
+              end
+            )
+          end
+        end
+      end
+    end
     rows[#rows + 1] = checkbox("Number headings", "heading_numbering")
     rows[#rows + 1] = checkbox("Show page numbers", "page_numbering")
     rows[#rows + 1] = {
@@ -126,7 +197,16 @@ function M.open(session, on_unmount)
     mode = "scroll",
     border = "rounded",
     zindex = 80,
-    on_unmount = on_unmount,
+    on_unmount = function()
+      if previewed and not applied and not session.closed and not vim.deep_equal(original, session.style) then
+        session.style = original
+        session.request()
+      end
+      on_unmount()
+      if not session.closed then
+        session.app.focus()
+      end
+    end,
   })
   api.nvim_win_set_config(handle.winid, { title = " Preview settings ", title_pos = "center" })
   for _, key in ipairs({ "q", "<Esc>" }) do

@@ -9,25 +9,14 @@
       each = f: nixpkgs.lib.genAttrs systems (system: f system nixpkgs.legacyPackages.${system});
     in {
       packages = each (system: pkgs:
-        let
-          # Provide a sans face even on a render host without installed fonts.
-          typst = pkgs.writeShellScript "docshow-typst" ''
-            export TYPST_FONT_PATHS="''${TYPST_FONT_PATHS:+$TYPST_FONT_PATHS:}${pkgs.dejavu_fonts}/share/fonts"
-            exec ${pkgs.typst}/bin/typst "$@"
-          '';
-        in rec {
+        rec {
         docshow = pkgs.vimUtils.buildVimPlugin {
           pname = "docshow.nvim";
           version = self.shortRev or "dev";
           src = self;
           dependencies = [ fibrous.packages.${system}.default ];
-          postPatch = ''
-            substituteInPlace lua/docshow/render.lua \
-              --replace-fail 'local pandoc = "pandoc"' 'local pandoc = "${pkgs.pandoc}/bin/pandoc"' \
-              --replace-fail 'local typst = "typst"' 'local typst = "${typst}"'
-          '' + pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
-            substituteInPlace lua/docshow/fonts.lua \
-              --replace-fail 'local fc_match = "fc-match"' 'local fc_match = "${pkgs.fontconfig}/bin/fc-match"'
+          postInstall = ''
+            ln -s ${fibrous.packages.${system}.typeset-tools}/bin "$out/bin"
           '';
         };
         default = docshow;

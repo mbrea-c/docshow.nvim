@@ -1,5 +1,6 @@
 -- Exercise the Darwin branch even on Linux, with only the faces Typst reports.
 vim.opt.runtimepath:prepend(vim.env.DOCSHOW_PATH or ".")
+vim.opt.runtimepath:prepend(vim.env.FIBROUS_PATH or "../fibrous.nvim")
 local has = vim.fn.has
 vim.fn.has = function(feature)
   if feature == "mac" then
@@ -15,6 +16,7 @@ local function check(families, expected)
     done({ code = 0, stdout = table.concat(families, "\n") })
   end
   package.loaded["docshow.fonts"] = nil
+  package.loaded["fibrous.typeset.fonts"] = nil
   local matches
   require("docshow.fonts").load("typst", function(_, resolved)
     matches = resolved

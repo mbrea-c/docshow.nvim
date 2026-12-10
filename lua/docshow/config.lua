@@ -1,6 +1,6 @@
 local M = {
   papers = { "Dynamic", "A4", "A5", "Letter" },
-  colors = { "Editor", "Print" },
+  colors = { "Editor", "Print", "Paper" },
 }
 
 local builtin = {
@@ -26,7 +26,7 @@ function M.setup(opts)
   local style = config.style
   vim.validate("style.heading_numbering", style.heading_numbering, "boolean")
   vim.validate("style.page_numbering", style.page_numbering, "boolean")
-  assert(vim.tbl_contains(M.colors, style.colors), "docshow: style.colors must be Editor or Print")
+  assert(vim.tbl_contains(M.colors, style.colors), "docshow: style.colors must be Editor, Print or Paper")
   assert(
     style.font_size == nil or M.valid_size(style.font_size),
     "docshow: font_size must be a positive number"
@@ -38,6 +38,7 @@ function M.setup(opts)
       assert(style[key] ~= "" and not style[key]:find("%c"), "docshow: expected a font family in " .. key)
     end
   end
+  if style.paper_effects ~= nil then style.paper_effects = require("fibrous.typeset.paper").settings(style.paper_effects) end
   defaults = vim.deepcopy(config)
 end
 

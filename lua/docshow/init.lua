@@ -98,6 +98,7 @@ local function open()
   -- WinScrolled reports input and programmatic scrolls asynchronously. Remember the
   -- actual destination topline so its follow-up event cannot drive the other pane back.
   local expected = {}
+  local leader = source
   function s.sync(driver)
     local body_win = s.body_win
     if
@@ -110,7 +111,10 @@ local function open()
     then
       return
     end
-    driver = driver or source
+    if driver then
+      leader = driver
+    end
+    driver = leader == body_win and body_win or source
     local target, line
     local top = vim.fn.getwininfo(driver)[1].topline
     if driver == body_win then
@@ -139,7 +143,7 @@ local function open()
     if not change or change.topline == 0 or not api.nvim_win_is_valid(win) then
       return false
     end
-    local echo = expected[win] == vim.fn.getwininfo(win)[1].topline
+    local echo = expected[win] ~= nil and expected[win] == vim.fn.getwininfo(win)[1].topline
     expected[win] = nil
     return not echo
   end
@@ -163,10 +167,16 @@ local function open()
     local directory = name ~= "" and vim.fs.dirname(name) or cwd
     local started = vim.uv.hrtime()
     s.layout = layout()
-    s.running, s.status = true, "Rendering…"
+    local text = table.concat(lines, "\n") .. "\n"
+    local geometry = vim.deepcopy(s.layout)
+    geometry.effects = nil
+    local reuse = s.result and not vim.deep_equal(s.layout.effects, s.result.effects)
+      and s.result.source_text == text and s.result.base_dir == directory
+      and vim.deep_equal(s.result.geometry, geometry) and s.result or nil
+    s.running, s.status = true, "Queued"
     s.redraw()
     s.cancel = render.start(
-      { text = table.concat(lines, "\n") .. "\n", cwd = directory, layout = s.layout },
+      { text = text, cwd = directory, layout = s.layout, reuse = reuse, allow_raw = true, seed = name ~= "" and name or tostring(srcbuf) },
       function(result, err)
         s.running, s.cancel = false, nil
         if s.closed or rev ~= s.revision then
@@ -181,8 +191,22 @@ local function open()
         local old = s.result
         s.error = err
         if result then
+          result.source_text, result.geometry, result.base_dir = text, geometry, directory
+          result.effects = s.layout.effects
+          local restore
+          if old and leader == s.body_win and s.lock and not vim.deep_equal(old.geometry, geometry)
+              and s.body_win and api.nvim_win_is_valid(s.body_win) then
+            restore = render.line(old, vim.fn.getwininfo(s.body_win)[1].topline)
+          end
           result.lines = #lines
           s.result = result
+          if restore then
+            pages.draw(s)
+            api.nvim_win_call(s.body_win, function()
+              local row = render.row(result, restore)
+              vim.fn.winrestview({topline = row, lnum = row})
+            end)
+          end
           s.status = ("%d %s · %d ms"):format(
             #result.pages,
             #result.pages == 1 and "page" or "pages",
@@ -190,10 +214,19 @@ local function open()
           )
         end
         s.redraw()
-        s.sync()
-        pages.draw(s)
+        if result then
+          s.sync()
+          pages.draw(s)
+        end
         if result and old then
           vim.fn.delete(old.dir, "rf")
+        end
+      end,
+      function()
+        started = vim.uv.hrtime()
+        if not s.closed and rev == s.revision then
+          s.status = "Rendering…"
+          s.redraw()
         end
       end
     )
@@ -307,19 +340,37 @@ local function open()
       end)
     end,
   })
+  -- Finish the scroll notification before moving the follower. In a burst only
+  -- the latest driver and its current viewport matter, including on wheel reversal.
+  local scroll_queued, sync_due = false, false
+  local function flush_scroll()
+    scroll_queued = false
+    if s.closed then
+      return
+    end
+    if sync_due then
+      sync_due = false
+      s.sync()
+    end
+    pages.draw(s)
+  end
   event("WinScrolled", {
     callback = function(ev)
       if s.closed then
         return
       end
       local from_source, from_body = scrolled(source), scrolled(s.body_win)
-      if from_body and (not from_source or tonumber(ev.match) == s.body_win) then
-        s.sync(s.body_win)
-      elseif from_source then
-        s.sync(source)
+      if s.lock and s.result and (from_source or from_body) then
+        if from_body and (not from_source or tonumber(ev.match) == s.body_win) then
+          leader = s.body_win
+        else
+          leader = source
+        end
+        sync_due = true
       end
-      if from_source or from_body or vim.v.event[tostring(s.body_win)] then
-        pages.draw(s)
+      if not scroll_queued and (sync_due or vim.v.event[tostring(s.body_win)]) then
+        scroll_queued = true
+        vim.schedule(flush_scroll)
       end
     end,
   })

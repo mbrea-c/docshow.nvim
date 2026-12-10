@@ -14,7 +14,7 @@ function M.component(_, props)
       on_toggle = function()
         s.lock = not s.lock
         s.redraw()
-        s.sync()
+        s.sync(s.source)
       end,
     },
   }
@@ -55,15 +55,8 @@ function M.component(_, props)
   table.insert(
     children,
     {
-      comp = ui.raw_buffer,
-      props = {
-        bufnr = s.body,
-        grow = 1,
-        height = 1,
-        wrap = false,
-        render = "always",
-        capture_cursor = true,
-      },
+      comp = ui.typeset_markdown,
+      props = {viewport = s},
     }
   )
   return { comp = ui.col, children = children }

@@ -38,7 +38,7 @@ vim.cmd("Docshow markdown scratch")
 local source = vim.api.nvim_get_current_win()
 local s = assert(require("docshow").current())
 assert(s.source == source and vim.bo.filetype == "markdown")
-local lines = { "# One", "", "First paragraph.", "", "- Nested list", "  - child", "", "```lua" }
+local lines = { "# One", "", string.rep("A long wrapped paragraph. ", 28), "", "- Nested list", "  - child", "", "```lua" }
 for i = 1, 120 do
   lines[#lines + 1] = "print(" .. i .. ")"
 end
@@ -76,6 +76,30 @@ local row = require("docshow.render").row
 local last_row = row(first, #lines)
 assert(last_row > first.rows, "source locations on later pages mapped back to the first page")
 assert(vim.tbl_count(s.visible) < #first.pages, "the initial viewport transmitted every page")
+local function scroll_preview(top)
+  vim.api.nvim_win_call(s.body_win, function()
+    vim.fn.winrestview({ lnum = top, topline = top })
+  end)
+end
+local function assert_quiet_reversal()
+  local boundary = first.offsets[2] + 1 -- first row of the second slice
+  local pages = require("docshow.pages")
+  scroll_preview(boundary)
+  pages.draw(s)
+  scroll_preview(boundary - 1)
+  pages.draw(s)
+  local warmed = #writes
+  for _ = 1, 4 do
+    scroll_preview(boundary)
+    pages.draw(s)
+    scroll_preview(boundary - 1)
+    pages.draw(s)
+  end
+  assert(#writes == warmed, "reversing at a page boundary retransmitted images")
+  scroll_preview(1)
+  pages.draw(s)
+end
+assert_quiet_reversal()
 vim.api.nvim_buf_set_lines(0, -2, -1, false, { "![missing](missing-docshow-test.png)" })
 wait(function()
   return s.error
@@ -92,6 +116,26 @@ for i = first_count + 1, #writes do
     "unchanged first page was transmitted again"
   )
 end
+-- Several preview rows can map to one source line. Finishing a render must
+-- leave the preview at the exact row the reader chose, even between anchors.
+local function assert_driver_survives_render()
+  local before = s.result
+  local render = require("docshow.render")
+  for top = 2, vim.api.nvim_buf_line_count(s.body) do
+    if render.row(before, render.line(before, top)) ~= top then
+      scroll_preview(top)
+      s.sync(s.body_win)
+      s.request()
+      wait(function() return s.result ~= before or s.error end)
+      assert(not s.error, s.error)
+      assert(vim.fn.getwininfo(s.body_win)[1].topline == top, "render completion moved the scroll driver")
+      s.sync(source)
+      return
+    end
+  end
+  error("expected a preview row between mapped source lines")
+end
+assert_driver_survives_render()
 for _, paper in ipairs({ "A4", "A5", "Letter" }) do
   local previous = s.result
   s.paper, s.style.colors = paper, "Print"
@@ -204,6 +248,34 @@ assert(footer ~= plain and footer ~= sections, "page numbering did not render in
 local both = numbered(true, true)
 assert(both ~= sections and both ~= footer)
 assert(numbered(false, false) == plain, "disabling numbering did not restore the original page")
+-- Paper edits repaint the cached layout while Settings remains open. Cancel
+-- must invalidate pending draft paints and restore the original bytes.
+s.paper, s.style.colors = "Dynamic", "Paper"
+s.style.paper_effects = require("fibrous.typeset.paper").settings()
+local paper = font_page()
+local layout_inode = assert(vim.uv.fs_stat(s.result.dir .. "/sheet-1.svg")).ino
+s.open_settings()
+local function activate(label)
+  assert(vim.fn.search(label, "w") > 0, label)
+  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>",true,false,true),"xt",false)
+end
+previous = s.result
+activate("Fibre texture")
+wait(function() return s.result ~= previous or s.error end)
+assert(not s.error, s.error)
+assert(not s.style.paper_effects.grain.on and s.visible[1].spec.b64 ~= paper)
+assert(assert(vim.uv.fs_stat(s.result.dir .. "/sheet-1.svg")).ino == layout_inode, "paper recompiled")
+previous = s.result
+activate("Ink bleed")
+vim.api.nvim_feedkeys("q", "xt", false)
+wait(function() return s.result ~= previous or s.error end)
+assert(not s.error, s.error)
+assert(s.style.paper_effects.grain.on and s.style.paper_effects.bleed.on)
+assert(s.visible[1].spec.b64 == paper, "Cancel left a stale draft paint")
+s.open_settings()
+activate("Creases")
+activate("Apply")
+assert(not s.popup and not s.style.paper_effects.crease.on)
 local path = s.result.dir
 vim.cmd("Docshow markdown toggle")
 assert(not require("docshow").current())

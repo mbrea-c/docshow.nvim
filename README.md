@@ -26,7 +26,7 @@ For a source installation, add both plugins to your runtimepath. With lazy.nvim:
 }
 ```
 
-Put Pandoc with Lua filter and Typst writer support, and the Typst CLI, on Neovim's PATH. The preview runs those programs on the machine hosting Neovim. Relative image paths resolve from the source file's directory. A scratch document uses the source window's working directory.
+Install Pandoc with Lua filter and Typst writer support, the Typst CLI, Python 3 with Pillow and NumPy, Cairo, and librsvg on the Neovim host. The Nix package includes these tools. The preview runs those programs on the machine hosting Neovim. Relative image paths resolve from the source file's directory. A scratch document uses the source window's working directory.
 
 ## Use
 
@@ -37,13 +37,15 @@ Put Pandoc with Lua filter and Typst writer support, and the Typst CLI, on Neovi
 
 The source keeps focus. Switch windows normally to use the toolbar. **Lock scrolling** links the two viewports in both directions. Wheel over either pane to scroll both while keyboard focus stays where it was. In the page area, `<C-d>` and `<C-u>` scroll half a window. Turn the lock off to scroll independently. Docshow matches Markdown block starts to their positions on the rendered page and estimates positions within a block.
 
-**Dynamic** pages reflow to the preview width and terminal text size. **A4**, **A5**, and **Letter** keep their paper layout and rerender at the new display resolution when the split changes width. While the renderer catches up, the pane clips the previous page at its original scale. Docshow renders two pixels per display pixel along each axis. A single Fibrous image can span up to 296 terminal cells per axis. **Editor** uses the colorscheme's normal foreground and background. **Print** uses black on white.
+**Dynamic** displays one continuous sheet. Its terminal images share a row grid and the last image ends at the content. Text reflows to the preview width and terminal text size. **A4**, **A5**, and **Letter** keep their paper layout and rerender at the new display resolution when the split changes width. While the renderer catches up, the pane clips the previous page at its original scale. Docshow renders two pixels per display pixel along each axis. A single Fibrous image can span up to 296 terminal cells per axis. **Editor** uses the colorscheme's normal foreground and background. **Print** uses black on white.
 
-Rendering starts after 200 ms without an edit. Each preview runs one render at a time and publishes the latest requested revision. Only visible pages and one page ahead are loaded into the terminal. The toolbar shows page count and render time. On failure, the previous successful preview stays visible. **Details** opens the full diagnostic, and `q` closes it. Closing the preview releases its images and temporary pages.
+Rendering starts after 200 ms without an edit. Each preview runs one render at a time and publishes the latest requested revision. The preview loads visible pages and one on either side. It can retain one more previously loaded page on each side for a quick scroll reversal. The toolbar shows page count and render time. On failure, the previous successful preview stays visible. **Details** opens the full diagnostic, and `q` closes it. Closing the preview releases its images and temporary pages.
 
 ## Preview settings
 
-Open **Settings** in the preview toolbar to choose fonts for body text, headings, and code, change the text size in points, or switch between Editor and Print colors. Type in a font field to filter the families available to Typst on the Neovim host. Use `<C-n>` and `<C-p>` to browse matches and `<CR>` to select one. **Apply** rerenders this preview. **Cancel** or `q` from the popup discards the draft.
+Open **Settings** in the preview toolbar to choose fonts for body text, headings, and code, change the text size in points, or choose Editor, Print or Paper colors. Type in a font field to filter the families available to Typst on the Neovim host. Use `<C-n>` and `<C-p>` to browse matches and `<CR>` to select one. **Apply** rerenders this preview. **Cancel** or `q` from the popup discards the draft.
+
+**Paper** exposes independent switches and strengths (0 to 100) for fibre texture, ink bleed, creases and coffee stains. The last two also accept a frequency of 1, 2, 6 or 24 per 24 sheets. In Dynamic layout a sheet for this purpose is 1,024 logical pixels. The marks stay anchored when scrolling or repainting. Paper controls preview live, **Apply** keeps the changes, and **Cancel**, `q` or Escape restore the previous appearance. Defaults can be supplied through setup, for example `style = { colors = "Paper", paper_effects = { coffee = { on = true, amount = 46, count = 1 } } }`. Page numbering applies to physical paper sizes.
 
 Each font menu starts with `Automatic`, `sans-serif`, `serif`, and `monospace`. On Linux, the three generic families follow Fontconfig preferences when `fc-match` is available. On macOS, Docshow uses Typst’s font list directly and prefers Helvetica Neue, Times, and Menlo for the three families, respectively. Docshow uses an available fallback from the same category when it cannot match that preference. You can use the same names in `setup()`.
 
