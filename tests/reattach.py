@@ -73,7 +73,9 @@ def main():
         env["TERM"] = "dumb"
         sock = str(Path(tmp) / "nvim.sock")
         source = Path(tmp) / "sample.md"
-        source.write_text("# First\n\n" + "\n\n".join("Paragraph " + str(n) for n in range(350)))
+        paragraphs = ["Paragraph " + str(n) for n in range(350)]
+        paragraphs[3:24:5] = [text + " wrapped text" * 28 for text in paragraphs[3:24:5]]
+        source.write_text("# First\n\n" + "\n\n".join(paragraphs))
         display = launch(stack, ["Xvfb", "-displayfd", "1", "-screen", "0", "1280x900x24", "-nolisten", "tcp"],
                          stdout=subprocess.PIPE, text=True)
         env["DISPLAY"] = ":" + display.stdout.readline().strip()
@@ -144,10 +146,10 @@ def main():
         def top(win):
             return int(expr(f'vim.fn.getwininfo({win})[1].topline'))
 
-        def wheel(win):
+        def wheel(win, direction="down", count=4):
             pos = f'vim.fn.win_screenpos({win})'
-            for _ in range(4):
-                expr(f'vim.api.nvim_input_mouse("wheel","down","",0,{pos}[1]+1,{pos}[2]+1) or 1')
+            for _ in range(count):
+                expr(f'vim.api.nvim_input_mouse("wheel","{direction}","",0,{pos}[1]+1,{pos}[2]+1) or 1')
 
         def wheel_pair(driver, follower):
             before, other = top(driver), top(follower)
@@ -158,6 +160,29 @@ def main():
             settled = (top(driver), top(follower))
             time.sleep(0.25)
             assert (top(driver), top(follower)) == settled, "scroll lock bounced"
+
+        # A focused source with scrolloff can settle at a different topline
+        # after following a wheel event over the preview. Its redraw must not
+        # reverse the next preview row, even across wrapped paragraphs.
+        old_scrolloff = int(expr(f"vim.wo[{source_win}].scrolloff"))
+        old_mouse = expr("vim.o.mousescroll")
+        expr(f'vim.api.nvim_set_option_value("scrolloff", 6, {{win={source_win}}}) or 1')
+        expr('vim.cmd("set mousescroll=ver:1,hor:1") or 1')
+        start = top(body_win)
+        for direction, distance in (("down", 32), ("up", 16)):
+            sign = 1 if direction == "down" else -1
+            for _ in range(distance):
+                wheel(body_win, direction, 1)
+                start += sign
+                eventually(lambda: top(body_win) == start,
+                           f"preview wheel {direction} did not settle on row {start}")
+            time.sleep(0.2)
+            assert top(body_win) == start, "source redraw displaced the preview"
+        assert top(source_win) > 1 and int(expr("vim.api.nvim_get_current_win()")) == source_win
+        expr(f'vim.api.nvim_set_option_value("scrolloff", {old_scrolloff}, {{win={source_win}}}) or 1')
+        expr(f'vim.api.nvim_set_option_value("mousescroll", "{old_mouse}", {{}}) or 1')
+        expr('vim.cmd("normal! ggzt") or 1')
+        eventually(lambda: top(body_win) == 1, "scrolling the source did not take the lead back")
 
         pane = int(expr(session + '.pane'))
         pane_width = int(expr(f'vim.api.nvim_win_get_width({pane})'))

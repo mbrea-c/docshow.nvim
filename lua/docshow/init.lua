@@ -127,15 +127,17 @@ local function open()
     if line == info.topline then
       return
     end
-    api.nvim_win_call(target, function()
+    expected[target] = api.nvim_win_call(target, function()
       local v = vim.fn.winsaveview()
       -- Keep the editing cursor when it can stay on screen. Otherwise move it
       -- just far enough for Neovim to accept the new viewport.
       v.lnum = math.max(line, math.min(v.lnum, line + info.height - 1))
       v.topline, v.skipcol, v.topfill = line, 0, 0
       vim.fn.winrestview(v)
+      -- line("w0") validates the restored view, including scrolloff and wraps.
+      -- getwininfo() here can still report the requested row until redraw.
+      return vim.fn.line("w0")
     end)
-    expected[target] = vim.fn.getwininfo(target)[1].topline
   end
 
   local function scrolled(win)
