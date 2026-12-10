@@ -29,6 +29,7 @@ local defaults = {
     font_size = 13.5,
   },
 }
+vim.api.nvim_set_hl(0, "@number.lua", { fg = 0x2593ab })
 docshow.setup(defaults)
 defaults.style.font_size = 7
 assert(not pcall(docshow.setup, { style = { font_size = -1 } }))
@@ -45,6 +46,15 @@ end
 vim.list_extend(lines, { "```", "", "# Last", "", "Unsaved text." })
 vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
 ready(s)
+local function svg_has(color)
+  return table.concat(vim.fn.readfile(s.result.dir .. "/sheet-1.svg"), "\n"):lower():find(color, 1, true)
+end
+assert(svg_has("#2593ab"), "Lua numbers did not use the editor highlight")
+local before_scheme = s.result
+vim.api.nvim_set_hl(0, "@number.lua", { fg = 0xab5737 })
+vim.api.nvim_exec_autocmds("ColorScheme", {})
+wait(function() return s.result ~= before_scheme or s.error end)
+assert(not s.error and svg_has("#ab5737") and not svg_has("#2593ab"), "stale syntax palette")
 assert(s.style.font_size == 13.5, "preview did not copy setup defaults")
 for _, rule in ipairs({
   'font: "Libertinus Serif"',
