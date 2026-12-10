@@ -173,10 +173,14 @@ local function open()
     local reuse = s.result and not vim.deep_equal(s.layout.effects, s.result.effects)
       and s.result.source_text == text and s.result.base_dir == directory
       and vim.deep_equal(s.result.geometry, geometry) and s.result or nil
+    local seed = name ~= "" and name or tostring(srcbuf)
+    local previous = not reuse and s.layout.effects and not s.layout.dynamic and s.result
+      and s.result.seed == seed and vim.deep_equal(s.result.geometry, geometry)
+      and vim.deep_equal(s.result.effects, s.layout.effects) and s.result.dir or nil
     s.running, s.status = true, "Queued"
     s.redraw()
     s.cancel = render.start(
-      { text = text, cwd = directory, layout = s.layout, reuse = reuse, allow_raw = true, seed = name ~= "" and name or tostring(srcbuf) },
+      { text = text, cwd = directory, layout = s.layout, reuse = reuse, previous = previous, allow_raw = true, seed = seed },
       function(result, err)
         s.running, s.cancel = false, nil
         if s.closed or rev ~= s.revision then
@@ -192,7 +196,7 @@ local function open()
         s.error = err
         if result then
           result.source_text, result.geometry, result.base_dir = text, geometry, directory
-          result.effects = s.layout.effects
+          result.seed, result.effects = seed, s.layout.effects
           local restore
           if old and leader == s.body_win and s.lock and not vim.deep_equal(old.geometry, geometry)
               and s.body_win and api.nvim_win_is_valid(s.body_win) then

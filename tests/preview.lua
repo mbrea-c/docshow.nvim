@@ -178,7 +178,15 @@ docshow.setup({
   },
 })
 assert(s.lock and s.style.body_font == "Libertinus Serif", "setup changed an open preview")
-assert(s.style.heading_numbering == false and s.style.page_numbering == false)
+assert(not s.style.heading_numbering and s.style.page_numbering == false)
+local defaults_render = require("fibrous.typeset.render")
+local function headings(colors, override)
+  local options = defaults_render.options(40, {w=8, h=16}, "A5", {colors=colors, heading_numbering=override})
+  return options.settings:find('heading(numbering: "1.1")', 1, true) ~= nil
+end
+assert(headings("Paper") and not headings("Paper", false) and not headings("Editor"))
+local paper_defaults = require("fibrous.typeset.paper").settings()
+assert(paper_defaults.coffee.count == 24 and paper_defaults.crease.count == 24)
 -- Each font rule must reach the actual Pandoc/Typst output.
 local previous = s.result
 vim.api.nvim_buf_set_lines(
