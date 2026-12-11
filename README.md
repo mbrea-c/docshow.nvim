@@ -2,6 +2,8 @@
 
 Read a rendered Markdown document beside the buffer you are editing. Docshow renders unsaved text with Pandoc and Typst, then displays the pages in a Fibrous split. Kitty and Ghostty support the image protocol. Enable `termguicolors` in Neovim.
 
+![Docshow showing Markdown source beside its live preview in Neovim](docs/images/markdown-preview.png)
+
 ## Try it
 
 In a compatible terminal, run:
@@ -45,6 +47,8 @@ Fenced `mermaid` blocks render as vector diagrams. The Nix package includes the 
 
 Rendering starts after 200 ms without an edit. Each preview runs one render at a time and publishes the latest requested revision. The preview loads visible pages and one on either side. It can retain one more previously loaded page on each side for a quick scroll reversal. The toolbar shows page count and render time. On failure, the previous successful preview stays visible. **Details** opens the full diagnostic, and `q` closes it. Closing the preview releases its images and temporary pages.
 
+![Scrolling the Markdown preview also scrolls the source split](docs/images/scroll-lock.gif)
+
 ## Typst projects
 
 Run `nix run github:mbrea-c/docshow.nvim -- main.typ` from a compatible
@@ -69,6 +73,8 @@ Typst controls page size, margins, and fonts. **Paper** toggles Inkgrain
 effects using the `style.paper_effects` setup defaults. The Nix package
 includes the Typst helper. For a source installation, run
 `cargo install --locked --path typst-preview` from the plugin checkout.
+
+![A Typst document open in Docshow with Paper mode enabled](docs/images/typst-paper.webp)
 
 ## Preview settings
 
@@ -104,6 +110,11 @@ require("docshow").setup({
 ```
 
 Every option is optional. With no overrides, previews open in Dynamic mode with Editor colors and scroll lock enabled. Automatic fonts use Typst's defaults, and headings inherit the body family. Automatic size follows the terminal in Dynamic mode and uses Typst's default size on fixed paper.
+
+These close-ups from Paper mode show uneven ink coverage in the title
+and grain across the chart.
+
+![Close-ups of the printed title and chart in Docshow Paper mode](docs/images/paper-details.webp)
 
 ## Remote Neovim
 
