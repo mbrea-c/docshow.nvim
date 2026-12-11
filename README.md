@@ -28,6 +28,8 @@ For a source installation, add both plugins to your runtimepath. With lazy.nvim:
 
 Install Pandoc with Lua filter and Typst writer support, the Typst CLI, Python 3 with Pillow and NumPy, Cairo, and librsvg on the Neovim host. The Nix package includes these tools. The preview runs those programs on the machine hosting Neovim. Relative image paths resolve from the source file's directory. A scratch document uses the source window's working directory.
 
+Docshow uses curl to fetch HTTP and HTTPS images on the Neovim host. It caches them across edits and resizes. Missing files and unavailable downloads show their Markdown alt text, so the rest of the page stays readable. Set `require("docshow").setup({ remote_images = false })` to preview documents offline. The Nix package includes curl.
+
 ## Use
 
 | Command | Result |

@@ -7,6 +7,7 @@ local M = {
 local builtin = {
   paper = "Dynamic",
   lock_scrolling = true,
+  remote_images = true,
   style = { colors = "Editor", page_numbering = false },
 }
 local defaults = builtin
@@ -21,6 +22,7 @@ function M.setup(opts)
   local config = vim.tbl_deep_extend("force", vim.deepcopy(builtin), opts)
   assert(vim.tbl_contains(M.papers, config.paper), "docshow: unknown paper size")
   vim.validate("lock_scrolling", config.lock_scrolling, "boolean")
+  vim.validate("remote_images", config.remote_images, "boolean")
   config.style = style.normalize(config.style)
   defaults = vim.deepcopy(config)
 end

@@ -44,7 +44,7 @@ local lines = { "# One", "", "[site](https://example.org/a) and `inline`. [End](
 for i = 1, 120 do
   lines[#lines + 1] = "print(" .. i .. ")"
 end
-vim.list_extend(lines, { "```", "", "# Last", "", "Unsaved text." })
+vim.list_extend(lines, { "```", "", "# Last", "", "![missing](missing-docshow-test.png)", "", "Unsaved text." })
 vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
 ready(s)
 local function svg_has(color)
@@ -139,12 +139,10 @@ local function assert_quiet_reversal()
   pages.draw(s)
 end
 assert_quiet_reversal()
-vim.api.nvim_buf_set_lines(0, -2, -1, false, { "![missing](missing-docshow-test.png)" })
-wait(function()
-  return s.error
-end)
+vim.api.nvim_buf_set_lines(0, -2, -1, false, { "```{=typst}", "#panic(\"broken document\")", "```" })
+wait(function() return s.error end)
 assert(s.result == first, "render error discarded the last good preview")
-vim.api.nvim_buf_set_lines(0, -2, -1, false, { "Fixed." })
+vim.api.nvim_buf_set_lines(0, -4, -1, false, { "Fixed." })
 wait(function()
   return s.result ~= first and not s.error
 end)

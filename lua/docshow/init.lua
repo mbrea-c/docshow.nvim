@@ -182,7 +182,10 @@ local function open()
     s.running, s.status = true, "Queued"
     s.redraw()
     s.cancel = render.start(
-      { text = text, cwd = directory, layout = s.layout, reuse = reuse, previous = previous, allow_raw = true, seed = seed },
+      {
+        text = text, cwd = directory, layout = s.layout, reuse = reuse, previous = previous,
+        allow_raw = true, remote_images = defaults.remote_images, seed = seed,
+      },
       function(result, err)
         s.running, s.cancel = false, nil
         if s.closed or rev ~= s.revision then
