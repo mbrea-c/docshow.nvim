@@ -43,6 +43,11 @@ Rendering starts after 200 ms without an edit. Each preview runs one render at a
 
 ## Preview settings
 
+In Editor colors, inline code follows Neovim's Markdown code highlight. Links
+are blue and underlined. Click a link or move the preview cursor onto its label
+and press `<CR>`. Heading links jump within the document. External links open
+with Neovim's URL opener. The focused cursor occupies one cell of the page.
+
 Open **Settings** in the preview toolbar to choose fonts for body text, headings, and code, change the text size in points, or choose Editor, Print or Paper colors. Type in a font field to filter the families available to Typst on the Neovim host. Use `<C-n>` and `<C-p>` to browse matches and `<CR>` to select one. **Apply** rerenders this preview. **Cancel** or `q` from the popup discards the draft.
 
 **Paper** exposes independent switches and strengths (0 to 100) for fibre texture, ink bleed, creases and coffee stains. Paper fibres form sparse and dense patches. Ink follows some fibres at the edges of letters, and folds catch light from the upper left. Paper numbers headings by default and places one crease and one coffee mark on each sheet. Set `heading_numbering = false` to suppress heading numbers. Creases and coffee stains accept a frequency of 1, 2, 6 or 24 per 24 sheets. In Dynamic layout a sheet for this purpose is 1,024 logical pixels. The marks stay anchored when scrolling or repainting. When you edit a paginated document, matching pages reuse their finished pixels. The Nix package includes native CPU kernels for ink and compositing. Paper controls preview live, **Apply** keeps the changes, and **Cancel**, `q` or Escape restore the previous appearance. Defaults can be supplied through setup, for example `style = { colors = "Paper", paper_effects = { coffee = { on = true, amount = 46, count = 1 } } }`. Page numbering applies to physical paper sizes.

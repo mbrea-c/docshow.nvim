@@ -30,6 +30,7 @@ local defaults = {
   },
 }
 vim.api.nvim_set_hl(0, "@number.lua", { fg = 0x2593ab })
+vim.api.nvim_set_hl(0, "@markup.raw.markdown_inline", { fg = 0xd19973 })
 docshow.setup(defaults)
 defaults.style.font_size = 7
 assert(not pcall(docshow.setup, { style = { font_size = -1 } }))
@@ -39,7 +40,7 @@ vim.cmd("Docshow markdown scratch")
 local source = vim.api.nvim_get_current_win()
 local s = assert(require("docshow").current())
 assert(s.source == source and vim.bo.filetype == "markdown")
-local lines = { "# One", "", string.rep("A long wrapped paragraph. ", 28), "", "- Nested list", "  - child", "", "```lua" }
+local lines = { "# One", "", "[site](https://example.org/a) and `inline`. [End](#last). " .. string.rep("A long wrapped paragraph. ", 28), "", "- Nested list", "  - child", "", "```lua" }
 for i = 1, 120 do
   lines[#lines + 1] = "print(" .. i .. ")"
 end
@@ -50,6 +51,34 @@ local function svg_has(color)
   return table.concat(vim.fn.readfile(s.result.dir .. "/sheet-1.svg"), "\n"):lower():find(color, 1, true)
 end
 assert(svg_has("#2593ab"), "Lua numbers did not use the editor highlight")
+assert(svg_has("#d19973"), "inline code did not use the Markdown highlight")
+local function exercise_links()
+  local result, link, heading = s.result
+  for _, box in ipairs(result.links[1]) do
+    if box.url == "https://example.org/a" then link = box end
+    if box.url == "#last" then heading = box end
+  end
+  assert(link and heading, "missing links on the first page")
+  local opened, saved = {}, vim.ui.open
+  vim.ui.open = function(url) opened[#opened + 1] = url end
+  vim.api.nvim_set_current_win(s.body_win)
+  vim.fn.setpos(".", {0, link.y + 1, 1, link.x})
+  vim.api.nvim_feedkeys(vim.keycode("<CR>"), "xt", false)
+  assert(vim.deep_equal(opened, {link.url}), "Enter must open the link at the preview cursor")
+  -- The pointer and the keyboard cursor can be on different links.
+  local getmousepos = vim.fn.getmousepos
+  vim.fn.getmousepos = function()
+    return { winid = s.body_win, line = heading.y + 1, wincol = heading.x + 1 }
+  end
+  vim.fn.maparg("<LeftRelease>", "n", false, true).callback()
+  vim.fn.getmousepos = getmousepos
+  vim.ui.open = saved
+  assert(vim.fn.line(".") == require("docshow.render").row(result, result.link_data.headings.last),
+    "click must jump to the heading on the displayed document")
+  vim.fn.winrestview({lnum = 1, col = 0, topline = 1})
+  vim.api.nvim_set_current_win(source)
+end
+exercise_links()
 local before_scheme = s.result
 vim.api.nvim_set_hl(0, "@number.lua", { fg = 0xab5737 })
 vim.api.nvim_exec_autocmds("ColorScheme", {})
