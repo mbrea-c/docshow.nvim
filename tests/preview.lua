@@ -299,10 +299,11 @@ s.paper, s.style.colors = "Dynamic", "Paper"
 s.style.paper_effects = require("fibrous.typeset.paper").settings()
 local paper = font_page()
 local layout_inode = assert(vim.uv.fs_stat(s.result.dir .. "/sheet-1.svg")).ino
-s.style.paper_effects.printer_dpi = 240
+local default_dpi = s.style.paper_effects.printer_dpi
+s.style.paper_effects.printer_dpi = 96
 assert(font_page() ~= paper, "the print head did not change resolution")
 assert(vim.uv.fs_stat(s.result.dir .. "/sheet-1.svg").ino == layout_inode, "changing printer DPI recompiled the page")
-s.style.paper_effects.printer_dpi = 120
+s.style.paper_effects.printer_dpi = default_dpi
 assert(font_page() == paper, "switching back changed the print")
 local editor_lines, editor_columns = vim.o.lines, vim.o.columns
 vim.o.lines = 60
