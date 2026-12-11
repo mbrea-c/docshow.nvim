@@ -1,5 +1,5 @@
 {
-  description = "Live Markdown page previews in Neovim";
+  description = "Live Markdown and Typst previews in Neovim";
   inputs.fibrous.url = "github:mbrea-c/fibrous.nvim";
   inputs.nixpkgs.follows = "fibrous/nixpkgs";
 
@@ -10,13 +10,27 @@
     in {
       packages = each (system: pkgs:
         rec {
+        typst-preview = pkgs.rustPlatform.buildRustPackage {
+          pname = "docshow-typst";
+          version = "0.1.0";
+          src = ./typst-preview;
+          cargoLock.lockFile = ./typst-preview/Cargo.lock;
+          nativeBuildInputs = [ pkgs.pkg-config pkgs.makeWrapper ];
+          buildInputs = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.openssl ];
+          postFixup = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+            wrapProgram "$out/bin/docshow-typst" \
+              --set-default SSL_CERT_FILE ${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
+          '';
+        };
         docshow = pkgs.vimUtils.buildVimPlugin {
           pname = "docshow.nvim";
           version = self.shortRev or "dev";
           src = self;
           dependencies = [ fibrous.packages.${system}.default ];
           postInstall = ''
-            ln -s ${fibrous.packages.${system}.typeset-tools}/bin "$out/bin"
+            mkdir -p "$out/bin"
+            ln -s ${fibrous.packages.${system}.typeset-tools}/bin/* "$out/bin/"
+            ln -s ${typst-preview}/bin/docshow-typst "$out/bin/"
           '';
         };
         default = docshow;
@@ -25,10 +39,10 @@
         default = {
           type = "app";
           program = "${pkgs.writeShellScriptBin "docshow" ''
-            if [ "$#" -eq 0 ]; then action=scratch; else action=toggle; fi
+            if [ "$#" -eq 0 ]; then action='Docshow markdown scratch'; else action='Docshow toggle'; fi
             exec ${pkgs.neovim-unwrapped}/bin/nvim -u NONE \
               --cmd 'set termguicolors rtp^=${fibrous} rtp^=${self.packages.${system}.default}' \
-              -c 'runtime plugin/docshow.lua' "$@" -c "Docshow markdown $action"
+              -c 'runtime plugin/docshow.lua' "$@" -c "$action"
           ''}/bin/docshow";
         };
       });
@@ -42,6 +56,7 @@
           export HOME="$TMPDIR"
           nvim --headless -u NONE -i NONE -l ${self}/tests/macos_fonts.lua
           nvim --headless -u NONE -i NONE -l ${self}/tests/preview.lua
+          nvim --headless -u NONE -i NONE -l ${self}/tests/typst_preview.lua
           touch "$out"
         '';
       });

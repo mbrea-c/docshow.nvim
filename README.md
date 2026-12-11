@@ -45,6 +45,31 @@ Fenced `mermaid` blocks render as vector diagrams. The Nix package includes the 
 
 Rendering starts after 200 ms without an edit. Each preview runs one render at a time and publishes the latest requested revision. The preview loads visible pages and one on either side. It can retain one more previously loaded page on each side for a quick scroll reversal. The toolbar shows page count and render time. On failure, the previous successful preview stays visible. **Details** opens the full diagnostic, and `q` closes it. Closing the preview releases its images and temporary pages.
 
+## Typst projects
+
+Run `nix run github:mbrea-c/docshow.nvim -- main.typ` from a compatible
+terminal, or `:Docshow typst toggle` from a `.typ` buffer. The current file is
+the entry, and its parent directory is the project root. For a multi-file
+document, use `:Docshow typst toggle docs/main.typ .` to set both explicitly.
+Paths are relative to the source window's working directory. `:Docshow toggle`
+automatically uses Typst for a `.typ` file.
+
+The toolbar shows the entry file. You can switch the source split to a chapter
+while the preview stays on the same document. Docshow compiles unsaved project
+buffers and watches files the compiler reads. A failed build keeps the last
+successful preview open.
+
+**Lock scrolling** uses Typst's source locations. A repeated include follows
+the occurrence closest to the preview position. Scrolling the preview moves
+the source only when the mapped text belongs to the file already open there.
+Use **Source** or `:Docshow typst source` to jump to the mapped file and line,
+including in an imported chapter.
+
+Typst controls page size, margins, and fonts. **Paper** toggles Inkgrain
+effects using the `style.paper_effects` setup defaults. The Nix package
+includes the Typst helper. For a source installation, run
+`cargo install --locked --path typst-preview` from the plugin checkout.
+
 ## Preview settings
 
 In Editor colors, inline code follows Neovim's Markdown code highlight. Links

@@ -2,6 +2,7 @@ local api = vim.api
 local image = require("fibrous.image")
 local mount = require("fibrous.inline.mount")
 local render = require("docshow.render")
+local typst = require("docshow.typst")
 local pages = require("docshow.pages")
 local view = require("docshow.view")
 local config = require("docshow.config")
@@ -13,15 +14,14 @@ local page_buffers = {}
 -- Buffer callbacks stay installed until Neovim unloads the source. Keep one
 -- subscription per buffer and drop its reference to a preview as soon as it closes.
 local sources = {}
-local function watch_source(session)
-  local buf = session.buf
+local function watch_source(session, buf)
   local previews = sources[buf]
   if not previews then
     previews = {}
     sources[buf] = previews
     local function changed()
       for preview in pairs(previews) do
-        preview.request()
+        preview.source_changed()
       end
     end
     api.nvim_buf_attach(buf, false, {
@@ -30,7 +30,11 @@ local function watch_source(session)
       on_detach = function()
         sources[buf] = nil
         for preview in pairs(previews) do
-          vim.schedule(preview.close)
+          if preview.source_detached then
+            vim.schedule(function() preview.source_detached(buf) end)
+          else
+            vim.schedule(preview.close)
+          end
         end
       end,
     })
@@ -52,10 +56,14 @@ function M.current()
   end
 end
 
-local function open()
+local function open(format, entry, root)
   local source = api.nvim_get_current_win()
   local srcbuf = api.nvim_win_get_buf(source)
   local cwd = api.nvim_win_call(source, vim.fn.getcwd)
+  if not format then
+    format = api.nvim_buf_get_name(srcbuf):match("%.typ$") and "typst" or "markdown"
+  end
+  local project = format == "typst" and typst.project(srcbuf, cwd, entry, root) or nil
   vim.cmd("rightbelow vnew")
   local pane = api.nvim_get_current_win()
   local backing = api.nvim_win_get_buf(pane)
@@ -72,6 +80,8 @@ local function open()
     pane = pane,
     body = body,
     cwd = cwd,
+    project = project,
+    source_revision = project and 0 or nil,
     lock = defaults.lock_scrolling,
     paper = defaults.paper,
     style = defaults.style,
@@ -99,6 +109,31 @@ local function open()
   -- actual destination topline so its follow-up event cannot drive the other pane back.
   local expected = {}
   local leader = source
+  local function scroll_to(win, line, anchor)
+    local info = vim.fn.getwininfo(win)[1]
+    local buf = api.nvim_win_get_buf(win)
+    line = math.min(line, api.nvim_buf_line_count(buf))
+    if not anchor and line == info.topline then return end
+    expected[win] = api.nvim_win_call(win, function()
+      local v = vim.fn.winsaveview()
+      -- Move the editing cursor only if needed to keep the requested viewport.
+      v.lnum = anchor and line or math.max(line, math.min(v.lnum, line + info.height - 1))
+      if anchor then
+        local text = api.nvim_buf_get_lines(buf, line - 1, line, false)[1]
+        v.col = math.min(anchor.col - 1, #text)
+        v.coladd = 0
+      end
+      v.topline, v.skipcol, v.topfill = line, 0, 0
+      vim.fn.winrestview(v)
+      -- line("w0") validates the restored view, including scrolloff and wraps.
+      return vim.fn.line("w0")
+    end)
+  end
+
+  local function source_path()
+    return typst.path(api.nvim_buf_get_name(api.nvim_win_get_buf(source)))
+  end
+
   function s.sync(driver)
     local body_win = s.body_win
     if
@@ -117,27 +152,39 @@ local function open()
     driver = leader == body_win and body_win or source
     local target, line
     local top = vim.fn.getwininfo(driver)[1].topline
-    if driver == body_win then
+    if project and driver == body_win then
+      local anchor = typst.to_source(s.result, top)
+      if anchor and anchor.file == source_path() then target, line = source, anchor.line end
+    elseif project then
+      local current_top = vim.fn.getwininfo(body_win)[1].topline
+      target, line = body_win, typst.to_preview(s.result, source_path(), top, current_top)
+    elseif driver == body_win then
       target, line = source, render.line(s.result, top)
     else
       target, line = body_win, render.row(s.result, top)
     end
-    local info = vim.fn.getwininfo(target)[1]
-    line = math.min(line, api.nvim_buf_line_count(api.nvim_win_get_buf(target)))
-    if line == info.topline then
-      return
+    if line then scroll_to(target, line) end
+  end
+
+  if project then
+    function s.jump_source()
+      if not s.result or not s.body_win then return end
+      local row = vim.fn.getwininfo(s.body_win)[1].topline
+      if api.nvim_get_current_win() == s.body_win then row = api.nvim_win_get_cursor(s.body_win)[1] end
+      local anchor = typst.to_source(s.result, row)
+      if not anchor then
+        vim.notify("No source location for this Typst page", vim.log.levels.INFO)
+        return
+      end
+      local buf = vim.fn.bufadd(anchor.file)
+      s.source_buf = buf
+      api.nvim_win_call(source, function()
+        vim.cmd.buffer({ args = { tostring(buf) }, mods = { hide = true } })
+      end)
+      api.nvim_set_current_win(source)
+      leader = s.body_win
+      scroll_to(source, anchor.line, anchor)
     end
-    expected[target] = api.nvim_win_call(target, function()
-      local v = vim.fn.winsaveview()
-      -- Keep the editing cursor when it can stay on screen. Otherwise move it
-      -- just far enough for Neovim to accept the new viewport.
-      v.lnum = math.max(line, math.min(v.lnum, line + info.height - 1))
-      v.topline, v.skipcol, v.topfill = line, 0, 0
-      vim.fn.winrestview(v)
-      -- line("w0") validates the restored view, including scrolloff and wraps.
-      -- getwininfo() here can still report the requested row until redraw.
-      return vim.fn.line("w0")
-    end)
   end
 
   local function scrolled(win)
@@ -151,10 +198,15 @@ local function open()
   end
 
   local function layout()
-    return render.options(math.min(296, api.nvim_win_get_width(pane)), image.cell_px(), s.paper, s.style)
+    local width, cell = math.min(296, api.nvim_win_get_width(pane)), image.cell_px()
+    if project then return typst.options(width, cell, s.style) end
+    return render.options(width, cell, s.paper, s.style)
   end
   local function start()
-    if s.closed or s.running or not api.nvim_win_is_valid(pane) or not api.nvim_buf_is_valid(srcbuf) then
+    if s.closed or s.running or not api.nvim_win_is_valid(pane) then
+      return
+    end
+    if not project and not api.nvim_buf_is_valid(srcbuf) then
       return
     end
     s.due = false
@@ -163,29 +215,49 @@ local function open()
       s.redraw()
       return
     end
-    local rev = s.revision
-    local lines = api.nvim_buf_get_lines(srcbuf, 0, -1, false)
-    local name = api.nvim_buf_get_name(srcbuf)
-    local directory = name ~= "" and vim.fs.dirname(name) or cwd
+    local rev, source_rev = s.revision, s.source_revision
     local started = vim.uv.hrtime()
     s.layout = layout()
-    local text = table.concat(lines, "\n") .. "\n"
     local geometry = vim.deepcopy(s.layout)
     geometry.effects = nil
-    local reuse = s.result and not vim.deep_equal(s.layout.effects, s.result.effects)
-      and s.result.source_text == text and s.result.base_dir == directory
-      and vim.deep_equal(s.result.geometry, geometry) and s.result or nil
-    local seed = name ~= "" and name or tostring(srcbuf)
-    local previous = not reuse and s.layout.effects and not s.layout.dynamic and s.result
-      and s.result.seed == seed and vim.deep_equal(s.result.geometry, geometry)
-      and vim.deep_equal(s.result.effects, s.layout.effects) and s.result.dir or nil
+    local opts, launch, line_count
+    local old = s.result
+    if project then
+      launch = typst.start
+      opts = {
+        project = project,
+        layout = s.layout,
+        reuse = old and old.source_revision == source_rev and old or nil,
+        previous = old and old.dir,
+        is_current = function() return not s.closed and rev == s.revision end,
+        on_source_change = s.source_changed,
+        on_dependencies = function(paths, failed)
+          if s.source_revision == source_rev then s.set_dependencies(paths, failed) end
+        end,
+      }
+    else
+      launch = render.start
+      local lines = api.nvim_buf_get_lines(srcbuf, 0, -1, false)
+      line_count = #lines
+      local name = api.nvim_buf_get_name(srcbuf)
+      local directory = name ~= "" and vim.fs.dirname(name) or cwd
+      local text = table.concat(lines, "\n") .. "\n"
+      local seed = name ~= "" and name or tostring(srcbuf)
+      local same_geometry = old and vim.deep_equal(old.geometry, geometry)
+      local same_effects = old and vim.deep_equal(s.layout.effects, old.effects)
+      local reuse = same_geometry and not same_effects and old.source_text == text
+        and old.base_dir == directory and old or nil
+      opts = {
+        text = text, cwd = directory, layout = s.layout, reuse = reuse,
+        previous = not reuse and s.layout.effects and not s.layout.dynamic and same_geometry
+          and same_effects and old.seed == seed and old.dir or nil,
+        allow_raw = true, remote_images = defaults.remote_images, seed = seed,
+      }
+    end
     s.running, s.status = true, "Queued"
     s.redraw()
-    s.cancel = render.start(
-      {
-        text = text, cwd = directory, layout = s.layout, reuse = reuse, previous = previous,
-        allow_raw = true, remote_images = defaults.remote_images, seed = seed,
-      },
+    s.cancel = launch(
+      opts,
       function(result, err)
         s.running, s.cancel = false, nil
         if s.closed or rev ~= s.revision then
@@ -197,28 +269,26 @@ local function open()
           end
           return
         end
-        local old = s.result
         s.error = err
         if result then
-          result.source_text, result.geometry, result.base_dir = text, geometry, directory
-          result.seed, result.effects = seed, s.layout.effects
-          local restore
-          if old and leader == s.body_win and s.lock and not vim.deep_equal(old.geometry, geometry)
+          result.source_text, result.geometry, result.base_dir = opts.text, geometry, opts.cwd
+          result.seed, result.effects, result.lines = opts.seed, s.layout.effects, line_count
+          result.source_revision = source_rev
+          local row
+          if old and (project or (leader == s.body_win and s.lock)) and not vim.deep_equal(old.geometry, geometry)
               and s.body_win and api.nvim_win_is_valid(s.body_win) then
-            restore = render.line(old, vim.fn.getwininfo(s.body_win)[1].topline)
+            local top = vim.fn.getwininfo(s.body_win)[1].topline
+            row = project and typst.resized_row(old, result, top) or render.row(result, render.line(old, top))
           end
-          result.lines = #lines
           s.result = result
-          if restore then
+          if row then
             pages.draw(s)
-            api.nvim_win_call(s.body_win, function()
-              local row = render.row(result, restore)
-              vim.fn.winrestview({topline = row, lnum = row})
-            end)
+            scroll_to(s.body_win, row)
           end
+          local count = project and result.vectors or #result.pages
           s.status = ("%d %s · %d ms"):format(
-            #result.pages,
-            #result.pages == 1 and "page" or "pages",
+            count,
+            count == 1 and "page" or "pages",
             math.floor((vim.uv.hrtime() - started) / 1e6)
           )
         end
@@ -258,6 +328,11 @@ local function open()
         start()
       end)
     )
+  end
+
+  function s.source_changed()
+    if project then s.source_revision = s.source_revision + 1 end
+    s.request()
   end
 
   function s.close()
@@ -325,28 +400,96 @@ local function open()
     s.redraw()
     s.request()
   end)
-  s.unwatch = watch_source(s)
+
   local function event(names, opts)
     opts.group = group
     api.nvim_create_autocmd(names, opts)
   end
-  event("BufFilePost", { buffer = srcbuf, callback = s.request })
+  if project then
+    local watched = {}
+    local watch_files = typst.watch_files(s.source_changed)
+    local function update_buffers()
+      for buf, remove in pairs(watched) do
+        if not api.nvim_buf_is_loaded(buf) or not project.dependencies[typst.path(api.nvim_buf_get_name(buf))] then
+          remove()
+          watched[buf] = nil
+        end
+      end
+      for _, buf in ipairs(api.nvim_list_bufs()) do
+        if not watched[buf] and api.nvim_buf_is_loaded(buf)
+            and project.dependencies[typst.path(api.nvim_buf_get_name(buf))] then
+          watched[buf] = watch_source(s, buf)
+        end
+      end
+    end
+
+    function s.set_dependencies(paths, failed)
+      local dependencies = failed and project.dependencies or { [project.entry] = true }
+      for _, path in ipairs(paths) do
+        dependencies[path] = true
+        dependencies[typst.path(path)] = true
+      end
+      project.dependencies = dependencies
+      watch_files(dependencies)
+      update_buffers()
+    end
+
+    function s.source_detached(buf)
+      if not s.closed and watched[buf] then
+        watched[buf] = nil
+        s.source_changed()
+      end
+    end
+
+    s.unwatch = function()
+      for _, remove in pairs(watched) do remove() end
+      watch_files(nil)
+    end
+    s.source_buf = srcbuf
+    s.set_dependencies({}, false)
+
+    event({ "BufEnter", "BufWinEnter", "BufReadPost" }, {
+      callback = function(ev)
+        vim.schedule(function()
+          if s.closed or not api.nvim_win_is_valid(source) then return end
+          local buf = api.nvim_win_get_buf(source)
+          if ev.buf == buf or (api.nvim_buf_is_valid(ev.buf)
+              and project.dependencies[typst.path(api.nvim_buf_get_name(ev.buf))]) then
+            update_buffers()
+          end
+          if buf ~= s.source_buf then
+            s.source_buf = buf
+            s.sync(source)
+          end
+        end)
+      end,
+    })
+    event({ "BufFilePost", "BufWritePost" }, {
+      callback = function(ev)
+        if watched[ev.buf] or project.dependencies[typst.path(api.nvim_buf_get_name(ev.buf))] then
+          update_buffers()
+          s.source_changed()
+        end
+      end,
+    })
+  else
+    s.unwatch = watch_source(s, srcbuf)
+    event("BufFilePost", { buffer = srcbuf, callback = s.request })
+    event("BufWinLeave", {
+      buffer = srcbuf,
+      callback = function()
+        vim.schedule(function()
+          if not s.closed and (not api.nvim_win_is_valid(source) or api.nvim_win_get_buf(source) ~= srcbuf) then
+            s.close()
+          end
+        end)
+      end,
+    })
+  end
   event("WinClosed", {
     pattern = tostring(source),
     callback = function()
       vim.schedule(s.close)
-    end,
-  })
-  event("BufWinLeave", {
-    buffer = srcbuf,
-    callback = function()
-      vim.schedule(function()
-        if
-          not s.closed and (not api.nvim_win_is_valid(source) or api.nvim_win_get_buf(source) ~= srcbuf)
-        then
-          s.close()
-        end
-      end)
     end,
   })
   -- Finish the scroll notification before moving the follower. In a burst only
@@ -402,13 +545,19 @@ local function open()
   return s
 end
 
-function M.toggle()
+function M.toggle(format, entry, root)
   local current = M.current()
   if current then
     current.close()
     return
   end
-  return open()
+  return open(format, entry, root)
+end
+
+function M.jump_source()
+  local session = M.current()
+  assert(session and session.jump_source, "No Typst preview in this window")
+  session.jump_source()
 end
 
 function M.scratch()
@@ -417,7 +566,7 @@ function M.scratch()
   vim.bo.bufhidden = "hide"
   vim.bo.swapfile = false
   vim.bo.filetype = "markdown"
-  return open()
+  return open("markdown")
 end
 
 return M

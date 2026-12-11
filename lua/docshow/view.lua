@@ -31,6 +31,21 @@ function M.component(_, props)
     },
   }
   local settings = { comp = ui.button, props = { label = "Settings", on_press = s.open_settings } }
+  if s.project then
+    paper = {
+      comp = ui.checkbox,
+      props = {
+        label = "Paper",
+        checked = s.style.colors == "Paper",
+        on_toggle = function()
+          s.style.colors = s.style.colors == "Paper" and "Print" or "Paper"
+          s.redraw()
+          s.request()
+        end,
+      },
+    }
+    settings = { comp = ui.button, props = { label = "Source", on_press = s.jump_source } }
+  end
   local controls = { comp = ui.row, props = { gap = 1 }, children = { paper, settings, lock } }
   local status = s.status
   if s.error then
@@ -39,6 +54,9 @@ function M.component(_, props)
   local status_row = { comp = ui.row, props = { gap = 1 }, children = {} }
   if s.error then
     status_row.children[1] = { comp = ui.button, props = { label = "Details", on_press = s.diagnostics } }
+  end
+  if s.project then
+    status = vim.fs.basename(s.project.entry) .. " · " .. status
   end
   table.insert(status_row.children, label(status, s.error and "DiagnosticError" or "Comment"))
   local children = { controls, status_row }
