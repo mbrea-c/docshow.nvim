@@ -1,4 +1,4 @@
--- Run from the plugin checkout with Pandoc and Typst on PATH.
+-- Run from the plugin checkout with Pandoc, Typst and Inkgrain available.
 vim.opt.runtimepath:prepend(vim.env.FIBROUS_PATH or "../fibrous.nvim")
 vim.opt.runtimepath:prepend(vim.env.DOCSHOW_PATH or ".")
 vim.o.termguicolors = true
@@ -20,6 +20,7 @@ local function ready(s)
   assert(not s.error, s.error)
 end
 local docshow = require("docshow")
+assert(vim.fn.executable(require("docshow.render").tool("inkgrain")) == 1, "Inkgrain is missing")
 local defaults = {
   paper = "Dynamic",
   style = {

@@ -10,7 +10,7 @@ In a compatible terminal, run:
 nix run github:mbrea-c/docshow.nvim -- notes.md
 ```
 
-Omit the filename to open a new Markdown scratch tab. The Nix app runs an isolated Neovim with the plugin, Fibrous, Pandoc and Typst.
+Omit the filename to open a new Markdown scratch tab. The Nix app runs an isolated Neovim with the plugin, Fibrous, Pandoc, Typst and Inkgrain.
 
 ## Install
 
@@ -26,7 +26,7 @@ For a source installation, add both plugins to your runtimepath. With lazy.nvim:
 }
 ```
 
-Install Pandoc with Lua filter and Typst writer support, the Typst CLI, Python 3 with Pillow and NumPy, Cairo, and librsvg on the Neovim host. The Nix package includes these tools. The preview runs those programs on the machine hosting Neovim. Relative image paths resolve from the source file's directory. A scratch document uses the source window's working directory.
+Install Pandoc with Lua filter and Typst writer support, `typst`, and `inkgrain` on the Neovim host. The Nix package includes these tools. The preview runs those programs on the machine hosting Neovim. Relative image paths resolve from the source file's directory. A scratch document uses the source window's working directory.
 
 Docshow uses curl to fetch HTTP and HTTPS images on the Neovim host. It caches them across edits and resizes. Missing files and unavailable downloads show their Markdown alt text, so the rest of the page stays readable. Set `require("docshow").setup({ remote_images = false })` to preview documents offline. The Nix package includes curl.
 
@@ -54,7 +54,7 @@ with Neovim's URL opener. The focused cursor occupies one cell of the page.
 
 Open **Settings** in the preview toolbar to choose fonts for body text, headings, and code, change the text size in points, or choose Editor, Print or Paper colors. Type in a font field to filter the families available to Typst on the Neovim host. Use `<C-n>` and `<C-p>` to browse matches and `<CR>` to select one. **Apply** rerenders this preview. **Cancel** or `q` from the popup discards the draft.
 
-**Paper** exposes independent switches and strengths (0 to 100) for fibre texture, ink bleed, creases and coffee stains. Set **Printer DPI** to choose the spacing of the ink drops. Paper defaults to 240 DPI and draws the overlapping drops at the preview’s full resolution. Fibre texture adds small variations in ink coverage to letters, rules, diagrams and images. Where a stroke crosses the visible coffee ring, ink bleed lets a little pigment spread along the mark. The center stays dry. Folds catch light from the upper left. Paper numbers headings by default and places one crease and one coffee mark on each sheet. Set `heading_numbering = false` to suppress heading numbers. Creases and coffee stains accept a frequency of 1, 2, 6 or 24 per 24 sheets. In Dynamic layout a sheet for this purpose is 1,024 logical pixels. The marks stay anchored when scrolling or repainting. When you edit a paginated document, matching pages reuse their finished pixels. The Nix package includes native CPU kernels for ink and compositing. Paper controls preview live, **Apply** keeps the changes, and **Cancel**, `q` or Escape restore the previous appearance. Defaults can be supplied through setup, for example `style = { colors = "Paper", paper_effects = { printer_dpi = 120, coffee = { on = true, amount = 46, count = 1 } } }`. Page numbering applies to physical paper sizes.
+**Paper** exposes independent switches and strengths (0 to 100) for fibre texture, ink bleed, creases and coffee stains. Set **Printer DPI** to choose the spacing of the ink drops. Paper defaults to 240 DPI and draws the overlapping drops at the preview’s full resolution. Fibre texture adds small variations in ink coverage to letters, rules, diagrams and images. Where a stroke crosses the visible coffee ring, ink bleed lets a little pigment spread along the mark. The center stays dry. Folds catch light from the upper left. Paper numbers headings by default and places one crease and one coffee mark on each sheet. Set `heading_numbering = false` to suppress heading numbers. Creases and coffee stains accept a frequency of 1, 2, 6 or 24 per 24 sheets. In Dynamic layout a sheet for this purpose is 1,024 logical pixels. The marks stay anchored when scrolling or repainting. When you edit a paginated document, matching pages reuse their finished pixels. Inkgrain rasterizes the preview pages and applies the Paper effects. Paper controls preview live, **Apply** keeps the changes, and **Cancel**, `q` or Escape restore the previous appearance. Defaults can be supplied through setup, for example `style = { colors = "Paper", paper_effects = { printer_dpi = 120, coffee = { on = true, amount = 46, count = 1 } } }`. Page numbering applies to physical paper sizes.
 
 Each font menu starts with `Automatic`, `sans-serif`, `serif`, and `monospace`. On Linux, the three generic families follow Fontconfig preferences when `fc-match` is available. On macOS, Docshow uses Typst’s font list directly and prefers Helvetica Neue, Times, and Menlo for the three families, respectively. Docshow uses an available fallback from the same category when it cannot match that preference. You can use the same names in `setup()`.
 
