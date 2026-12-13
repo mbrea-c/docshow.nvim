@@ -183,6 +183,13 @@ for _, paper in ipairs({ "A4", "A5", "Letter" }) do
   end)
   assert(not s.error, s.error)
   if paper == "A4" then
+    assert(#s.result.pages > 1)
+    s.go(2)
+    assert(s.page == 2, "toolbar did not follow the page jump")
+    s.app.focus()
+    s.jump_source()
+    assert(vim.api.nvim_get_current_win() == source, "Source did not return to Markdown")
+    s.go(1)
     local initial = s.result
     vim.api.nvim_win_set_width(s.pane, pane_width + 12)
     vim.api.nvim_exec_autocmds("WinResized", {})
@@ -309,6 +316,8 @@ assert(font_page() == paper, "switching back changed the print")
 local editor_lines, editor_columns = vim.o.lines, vim.o.columns
 vim.o.lines = 60
 s.open_settings()
+assert(table.concat(vim.api.nvim_buf_get_lines(s.popup.bufnr, 0, -1, false)):find("Page size"),
+  "Markdown Settings should offer page size")
 local function check_fit()
   local popup = s.popup
   local rows = vim.api.nvim_buf_line_count(popup.bufnr)

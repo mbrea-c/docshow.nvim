@@ -38,6 +38,7 @@ function M.options(cols, cell, style)
   return {
     cols = cols,
     width = cols * cell.w * 2,
+    editor = style.colors == "Editor" and require("docshow.viewer").editor() or nil,
     row_px = cell.h * 2,
     effects = style.colors == "Paper" and paper.settings(style.paper_effects) or nil,
   }
@@ -255,7 +256,7 @@ function M.start(opts, done, started)
     local tall = report.max_aspect_ratio * layout.width / layout.row_px > 296
     run({ render.tool("inkgrain"), "paint", dir }, {
       width = layout.width, row_px = layout.row_px, cols = layout.cols,
-      dynamic = tall, effects = layout.effects, seed = project.entry,
+      dynamic = tall, effects = layout.effects, editor = layout.editor, seed = project.entry,
       previous = opts.previous,
     }, function(manifest)
       local result = {

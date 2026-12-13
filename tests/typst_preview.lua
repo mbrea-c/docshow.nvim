@@ -129,6 +129,14 @@ local function run()
   await_revision(s, old)
   assert(svg(s, 1) ~= previous_svg, "External changes to a dependency did not render")
 
+  assert(s.style.colors == "Original")
+  old = s.result
+  local original = vim.fn.readblob(old.pages[1])
+  s.style.colors = "Editor"
+  s.request()
+  await_revision(s, old)
+  assert(s.result.report == old.report, "Editor colors recompiled the document")
+  assert(vim.fn.readblob(s.result.pages[1]) ~= original, "Editor colors did not change the page")
   old = s.result
   s.style.colors = "Paper"
   s.request()

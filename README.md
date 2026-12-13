@@ -1,6 +1,8 @@
 # docshow.nvim
 
-Read a rendered Markdown document beside the buffer you are editing. Docshow renders unsaved text with Pandoc and Typst, then displays the pages in a Fibrous split. Kitty and Ghostty support the image protocol. Enable `termguicolors` in Neovim.
+Open PDFs in Neovim and preview Markdown or Typst beside the source as you
+edit. All three use the same Fibrous viewer. Use a Kitty-compatible terminal
+such as Kitty or Ghostty and enable `termguicolors` in Neovim.
 
 ![Docshow showing Markdown source beside its live preview in Neovim](docs/images/markdown-preview.png)
 
@@ -10,6 +12,7 @@ In a compatible terminal, run:
 
 ```sh
 nix run github:mbrea-c/docshow.nvim -- notes.md
+nix run github:mbrea-c/docshow.nvim -- report.pdf
 ```
 
 Omit the filename to open a new Markdown scratch tab. The Nix app runs an isolated Neovim with the plugin, Fibrous, Pandoc, Typst and Inkgrain.
@@ -24,15 +27,55 @@ For a source installation, add both plugins to your runtimepath. With lazy.nvim:
 {
   "mbrea-c/docshow.nvim",
   dependencies = { "mbrea-c/fibrous.nvim" },
-  cmd = "Docshow",
+  lazy = false, -- install the PDF reader before Neovim reads its first file
 }
 ```
 
-Install Pandoc with Lua filter and Typst writer support, `typst`, and `inkgrain` on the Neovim host. The Nix package includes these tools. The preview runs those programs on the machine hosting Neovim. Relative image paths resolve from the source file's directory. A scratch document uses the source window's working directory.
+The PDF viewer requires Inkgrain with the `view` command. For Markdown,
+install Pandoc with Lua filter and Typst writer support, `typst`, and `inkgrain`
+on the Neovim host. The Nix package includes these tools. The preview runs those
+programs on the machine hosting Neovim. Relative image paths resolve from the
+source file's directory. A scratch document uses the source window's working
+directory.
 
 Docshow uses curl to fetch HTTP and HTTPS images on the Neovim host. It caches them across edits and resizes. Missing files and unavailable downloads show their Markdown alt text, so the rest of the page stays readable. Set `require("docshow").setup({ remote_images = false })` to preview documents offline. The Nix package includes curl.
 
-## Use
+## PDFs
+
+Open a local PDF with `nvim report.pdf`, `:edit report.pdf`, `:vsplit report.pdf`
+or `:tabedit report.pdf`. Docshow intercepts the read with `BufReadCmd` and uses
+that window for a read-only, listed buffer with the file's real name. Splits
+share one Inkgrain process and keep separate positions, zoom levels and colors.
+The process reads the PDF once and rasterizes the visible pages and nearby
+sections on demand. Use `:edit!` to reload a changed PDF.
+
+Set `require("docshow").setup({ pdf = { auto_open = false } })` to leave normal
+PDF opens alone. You can still use `:Docshow pdf open report.pdf`.
+
+**Original** keeps the PDF's colors. **Editor** maps neutral tones to the
+Neovim foreground and background. It preserves the regions occupied by embedded
+images by default. Turn off **Preserve images** in Settings to recolor scans.
+**Paper** prints the original page with Inkgrain. Hayro's support for some PDF
+features such as CMYK blending is limited. The preview displays page images.
+PDF text search, selection, link activation and interactive forms are unavailable.
+
+## Viewer controls
+
+| Key in the page area | Action |
+| --- | --- |
+| `j`, `k`, `<C-d>`, `<C-u>` | Scroll by a line or half a window in a PDF. |
+| `gg`, `G`, `42G` | Go to the start, end, or page 42 in a paginated document. |
+| `+`, `-`, `=` | Zoom in, zoom out, or reset to **Fit width**. |
+| `h`, `l` | Pan a page wider than the window. |
+| `<Tab>` | Focus the toolbar. Use `<Esc>` from the PDF toolbar to return to the page. |
+| `q` | Dismiss the PDF view. |
+
+The toolbar adapts to the window width. Select the page counter to enter a
+page number or choose **Fit page** to see the whole sheet. **Dynamic** Markdown
+uses a continuous sheet and zooms the text. Only previews with a source show
+**Source** and **Lock scrolling**.
+
+## Markdown
 
 | Command | Result |
 | --- | --- |
@@ -69,8 +112,9 @@ the source only when the mapped text belongs to the file already open there.
 Use **Source** or `:Docshow typst source` to jump to the mapped file and line,
 including in an imported chapter.
 
-Typst controls page size, margins, and fonts. **Paper** toggles Inkgrain
-effects using the `style.paper_effects` setup defaults. The Nix package
+Typst controls page size, margins, and fonts. The toolbar offers **Original**,
+**Editor** and **Paper**. Paper uses the `style.paper_effects` setup defaults.
+The Nix package
 includes the Typst helper. For a source installation, run
 `cargo install --locked --path typst-preview` from the plugin checkout.
 
@@ -78,12 +122,17 @@ includes the Typst helper. For a source installation, run
 
 ## Preview settings
 
-In Editor colors, inline code follows Neovim's Markdown code highlight. Links
+In Markdown with Editor colors, inline code follows Neovim's Markdown code highlight. Links
 are blue and underlined. Click a link or move the preview cursor onto its label
 and press `<CR>`. Heading links jump within the document. External links open
 with Neovim's URL opener. The focused cursor occupies one cell of the page.
 
-Open **Settings** in the preview toolbar to choose fonts for body text, headings, and code, change the text size in points, or choose Editor, Print or Paper colors. Type in a font field to filter the families available to Typst on the Neovim host. Use `<C-n>` and `<C-p>` to browse matches and `<CR>` to select one. **Apply** rerenders this preview. **Cancel** or `q` from the popup discards the draft.
+Open **Settings** in the Markdown toolbar to choose the page size and fonts for body text,
+headings, and code, change the text size in points, or choose Editor, Print or
+Paper colors. Type in a font field to filter the families available to Typst on
+the Neovim host. Use `<C-n>` and `<C-p>` to browse matches and `<CR>` to select
+one. **Apply** rerenders this preview. **Cancel** or `q` from the popup discards
+the draft.
 
 **Paper** exposes independent switches and strengths (0 to 100) for fibre texture, ink bleed, creases and coffee stains. Set **Printer DPI** to choose the spacing of the ink drops. Paper defaults to 240 DPI and draws the overlapping drops at the preview’s full resolution. Fibre texture adds small variations in ink coverage to letters, rules, diagrams and images. Where a stroke crosses the visible coffee ring, ink bleed lets a little pigment spread along the mark. The center stays dry. Folds catch light from the upper left. Paper numbers headings by default and places one crease and one coffee mark on each sheet. Set `heading_numbering = false` to suppress heading numbers. Creases and coffee stains accept a frequency of 1, 2, 6 or 24 per 24 sheets. In Dynamic layout a sheet for this purpose is 1,024 logical pixels. The marks stay anchored when scrolling or repainting. When you edit a paginated document, matching pages reuse their finished pixels. Inkgrain rasterizes the preview pages and applies the Paper effects. Paper controls preview live, **Apply** keeps the changes, and **Cancel**, `q` or Escape restore the previous appearance. Defaults can be supplied through setup, for example `style = { colors = "Paper", paper_effects = { printer_dpi = 120, coffee = { on = true, amount = 46, count = 1 } } }`. Page numbering applies to physical paper sizes.
 
@@ -95,6 +144,7 @@ Set defaults for new previews in your Neovim config.
 
 ```lua
 require("docshow").setup({
+  pdf = { auto_open = true, colors = "Original", preserve_images = true },
   paper = "Dynamic",
   lock_scrolling = true,
   style = {
@@ -109,7 +159,11 @@ require("docshow").setup({
 })
 ```
 
-Every option is optional. With no overrides, previews open in Dynamic mode with Editor colors and scroll lock enabled. Automatic fonts use Typst's defaults, and headings inherit the body family. Automatic size follows the terminal in Dynamic mode and uses Typst's default size on fixed paper.
+All options are optional. Markdown starts in Dynamic mode with Editor colors.
+Typst and PDFs start with Original colors. Scroll lock is enabled for Markdown
+and Typst. In Markdown, automatic fonts use Typst's defaults and headings
+inherit the body family. Automatic size follows the terminal in Dynamic mode
+and uses Typst's default size on fixed paper.
 
 These close-ups from Paper mode show uneven ink coverage in the title
 and grain across the chart.
@@ -122,4 +176,10 @@ Start Neovim 0.12 or newer on the server, forward its listening socket over SSH,
 
 ## Tests
 
-`nix flake check` builds the plugin and exercises the commands with real Pandoc and Typst. To run the Kitty attachment test on Linux, install Kitty, Xvfb, Python 3 and the rendering tools. Set `FIBROUS_PATH` to a Fibrous checkout or keep it alongside this repository. Run `python3 tests/reattach.py` from the plugin checkout. Add `--ssh` to run both terminal attachments over an isolated OpenSSH socket forward.
+`nix flake check` builds the plugin and exercises the commands with real Pandoc
+and Typst. It also generates a 2,000-page PDF to exercise on-demand rendering
+with Inkgrain. To run the Kitty attachment test on Linux, install Kitty, Xvfb,
+Python 3 and the rendering tools. Set `FIBROUS_PATH` to a Fibrous checkout or
+keep it alongside this repository. Run `python3 tests/reattach.py` from the
+plugin checkout. Add `--ssh` to run both terminal attachments over an isolated
+OpenSSH socket forward.

@@ -5,6 +5,7 @@ local render = require("docshow.render")
 local typst = require("docshow.typst")
 local pages = require("docshow.pages")
 local view = require("docshow.view")
+local viewer = require("docshow.viewer")
 local config = require("docshow.config")
 local settings = require("docshow.settings")
 local M = { setup = config.setup }
@@ -48,7 +49,7 @@ end
 function M.current()
   local win = api.nvim_get_current_win()
   while win and win ~= 0 do
-    local session = sessions[win] or page_buffers[api.nvim_win_get_buf(win)]
+    local session = require("docshow.pdf").current(win) or sessions[win] or page_buffers[api.nvim_win_get_buf(win)]
     if session then
       return session
     end
@@ -90,6 +91,11 @@ local function open(format, entry, root)
     revision = 0,
     timer = assert(vim.uv.new_timer()),
   }
+  if project and s.style.colors ~= "Paper" then s.style.colors = "Original" end
+  viewer.init(s, {
+    source = true, typography = not project, papers = not project and config.papers or nil,
+    colors = project and config.authored_colors or config.colors,
+  })
   local group = api.nvim_create_augroup("DocshowPreview" .. source, { clear = true })
   sessions[source], sessions[pane], page_buffers[body] = s, s, s
 
@@ -97,11 +103,11 @@ local function open(format, entry, root)
     if s.closed or not api.nvim_win_is_valid(pane) then
       return
     end
+    s.center = s.paper ~= "Dynamic" or project ~= nil
     s.unsupported = image.provider().provider ~= "kitty"
-    s.narrow = api.nvim_win_get_width(pane) < 41
     if s.app then
       s.app.set_props({ session = s })
-      pages.draw(s)
+      viewer.draw(s)
     end
   end
 
@@ -166,7 +172,23 @@ local function open(format, entry, root)
     if line then scroll_to(target, line) end
   end
 
-  if project then
+  function s.scroll(line)
+    if not s.body_win then return end
+    leader = s.body_win
+    scroll_to(s.body_win, math.max(1, line))
+    viewer.draw(s)
+    s.sync()
+  end
+
+  if not project then
+    function s.jump_source()
+      if not s.result or not s.body_win then return end
+      local row = vim.fn.getwininfo(s.body_win)[1].topline
+      local line = math.min(api.nvim_buf_line_count(srcbuf), math.max(1, render.line(s.result, row)))
+      api.nvim_set_current_win(source)
+      api.nvim_win_set_cursor(source, { line, 0 })
+    end
+  else
     function s.jump_source()
       if not s.result or not s.body_win then return end
       local row = vim.fn.getwininfo(s.body_win)[1].topline
@@ -198,9 +220,16 @@ local function open(format, entry, root)
   end
 
   local function layout()
-    local width, cell = math.min(296, api.nvim_win_get_width(pane)), image.cell_px()
+    local cell = image.cell_px()
+    local aspect = project and s.result and s.result.report.max_aspect_ratio
+      or ({ A4 = 297/210, A5 = 210/148, Letter = 11/8.5 })[s.paper]
+    local width = viewer.width(s, cell, aspect)
     if project then return typst.options(width, cell, s.style) end
-    return render.options(width, cell, s.paper, s.style)
+    local style = s.style
+    if viewer.dynamic(s) and s.zoom ~= 100 then
+      style = vim.tbl_extend("force", style, { font_size = (style.font_size or cell.h * 0.6) * s.zoom / 100 })
+    end
+    return render.options(width, cell, s.paper, style)
   end
   local function start()
     if s.closed or s.running or not api.nvim_win_is_valid(pane) then
@@ -275,14 +304,14 @@ local function open(format, entry, root)
           result.seed, result.effects, result.lines = opts.seed, s.layout.effects, line_count
           result.source_revision = source_rev
           local row
-          if old and (project or (leader == s.body_win and s.lock)) and not vim.deep_equal(old.geometry, geometry)
+          if old and (project or leader == s.body_win or not s.lock) and not vim.deep_equal(old.geometry, geometry)
               and s.body_win and api.nvim_win_is_valid(s.body_win) then
             local top = vim.fn.getwininfo(s.body_win)[1].topline
             row = project and typst.resized_row(old, result, top) or render.row(result, render.line(old, top))
           end
           s.result = result
           if row then
-            pages.draw(s)
+            viewer.draw(s)
             scroll_to(s.body_win, row)
           end
           local count = project and result.vectors or #result.pages
@@ -295,7 +324,7 @@ local function open(format, entry, root)
         s.redraw()
         if result then
           s.sync()
-          pages.draw(s)
+          viewer.draw(s)
         end
         if result and old then
           vim.fn.delete(old.dir, "rf")
@@ -393,6 +422,7 @@ local function open(format, entry, root)
       vim.schedule(s.close)
     end,
   })
+  viewer.bind(s)
   s.unsubscribe = image.on_change(function()
     if s.closed then
       return
@@ -504,7 +534,7 @@ local function open(format, entry, root)
       sync_due = false
       s.sync()
     end
-    pages.draw(s)
+    viewer.draw(s)
   end
   event("WinScrolled", {
     callback = function(ev)
@@ -548,8 +578,11 @@ end
 function M.toggle(format, entry, root)
   local current = M.current()
   if current then
-    current.close()
+    if current.dismiss then current.dismiss() else current.close() end
     return
+  end
+  if not format and api.nvim_buf_get_name(0):lower():match("%.pdf$") then
+    return require("docshow.pdf").open(api.nvim_buf_get_name(0))
   end
   return open(format, entry, root)
 end

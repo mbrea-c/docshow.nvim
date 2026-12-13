@@ -1,5 +1,5 @@
 {
-  description = "Live Markdown and Typst previews in Neovim";
+  description = "PDF viewer and live Markdown and Typst previews in Neovim";
   inputs.fibrous.url = "github:mbrea-c/fibrous.nvim";
   inputs.nixpkgs.follows = "fibrous/nixpkgs";
 
@@ -39,10 +39,10 @@
         default = {
           type = "app";
           program = "${pkgs.writeShellScriptBin "docshow" ''
-            if [ "$#" -eq 0 ]; then action='Docshow markdown scratch'; else action='Docshow toggle'; fi
+            if [ "$#" -eq 0 ]; then action='Docshow markdown scratch'; else action='lua if not vim.b.docshow_pdf then require("docshow").toggle() end'; fi
             exec ${pkgs.neovim-unwrapped}/bin/nvim -u NONE \
               --cmd 'set termguicolors rtp^=${fibrous} rtp^=${self.packages.${system}.default}' \
-              -c 'runtime plugin/docshow.lua' "$@" -c "$action"
+              --cmd 'runtime plugin/docshow.lua' -c "$action" "$@"
           ''}/bin/docshow";
         };
       });
@@ -57,6 +57,7 @@
           nvim --headless -u NONE -i NONE -l ${self}/tests/macos_fonts.lua
           nvim --headless -u NONE -i NONE -l ${self}/tests/preview.lua
           nvim --headless -u NONE -i NONE -l ${self}/tests/typst_preview.lua
+          nvim --headless -u NONE -i NONE -l ${self}/tests/pdf.lua
           touch "$out"
         '';
       });
